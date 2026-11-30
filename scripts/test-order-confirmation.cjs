@@ -42,7 +42,7 @@ test('max of Admin range is used and invalid estimates are rejected', () => {
   assert.equal(c.parseMaxWorkingDays(''), null);
 });
 
-test('Monday working-day Tamil Nadu 6-day schedule uses independent Holiday +1 (no queue)', () => {
+test('Monday working-day Tamil Nadu 6-day schedule uses Admin days only (no automatic +1)', () => {
   const c = loadCalendar();
   const placedAt = new Date('2026-11-16T11:00:00+05:30');
   assert.equal(c.istYmd(placedAt), '2026-11-16');
@@ -56,7 +56,7 @@ test('Monday working-day Tamil Nadu 6-day schedule uses independent Holiday +1 (
   });
   assert.equal(schedule.ok, true);
   assert.equal(schedule.holidayAdjustmentApplied, false);
-  assert.equal(schedule.calendarVersion, 'holiday-plus-one-v1');
+  assert.equal(schedule.calendarVersion, 'admin-working-days-v1');
   assert.equal(schedule.expectedReadyDateIst, '2026-11-20');
   assert.equal(schedule.estimatedDeliveryDateIst, '2026-11-23');
   assert.equal(c.isNonWorkingYmd(schedule.expectedReadyDateIst, []), false);
@@ -71,7 +71,7 @@ test('Saturday remains a working day and Sunday is skipped', () => {
   assert.equal(c.addWorkingDaysFromOrderDate('2026-11-21', 1, []), '2026-11-23');
 });
 
-test('Sunday and configured holiday orders receive exactly one extra working day', () => {
+test('Sunday and configured holiday orders use Admin days with no automatic +1', () => {
   const c = loadCalendar();
   const sunday = c.computeConfirmationSchedule({
     placedAt: new Date('2026-11-15T18:00:00+05:30'),
@@ -81,10 +81,10 @@ test('Sunday and configured holiday orders receive exactly one extra working day
     holidays: [],
   });
   assert.equal(sunday.orderDateIst, '2026-11-15');
-  assert.equal(sunday.holidayAdjustmentApplied, true);
-  assert.equal(sunday.tamilNaduWorkingDays, 7);
-  assert.equal(sunday.expectedReadyDateIst, '2026-11-20');
-  assert.equal(sunday.estimatedDeliveryDateIst, '2026-11-23');
+  assert.equal(sunday.holidayAdjustmentApplied, false);
+  assert.equal(sunday.tamilNaduWorkingDays, 6);
+  assert.equal(sunday.expectedReadyDateIst, '2026-11-19');
+  assert.equal(sunday.estimatedDeliveryDateIst, '2026-11-21');
 
   const holiday = c.computeConfirmationSchedule({
     placedAt: new Date('2026-11-17T10:00:00+05:30'),
@@ -93,8 +93,9 @@ test('Sunday and configured holiday orders receive exactly one extra working day
     destinationEstimate: '6 working days',
     holidays: ['2026-11-17'],
   });
-  assert.equal(holiday.holidayAdjustmentApplied, true);
-  assert.equal(holiday.deliveryWorkingDays, 7);
+  assert.equal(holiday.holidayAdjustmentApplied, false);
+  assert.equal(holiday.deliveryWorkingDays, 6);
+  assert.equal(holiday.estimatedDeliveryDateIst, '2026-11-24');
 });
 
 test('holiday on Sunday is not double-counted and consecutive holidays are skipped', () => {
@@ -114,7 +115,7 @@ test('month, year and leap-year boundaries stay on IST calendar dates', () => {
   assert.equal(c.istYmd(new Date('2026-11-15T23:30:00+05:30')), '2026-11-15');
 });
 
-test('Tamil Nadu 6-8 and other-state 12-15 share dispatch and use max days, including holiday +1', () => {
+test('Tamil Nadu 6-8 and other-state 12-15 share dispatch and use max days with no automatic +1', () => {
   const c = loadCalendar();
   const placedAt = new Date('2026-11-16T09:00:00+05:30');
   const holidays = [];
@@ -138,23 +139,24 @@ test('Tamil Nadu 6-8 and other-state 12-15 share dispatch and use max days, incl
   assert.equal(tn.expectedReadyDateIst, '2026-11-23');
   assert.equal(tn.expectedReadyDateIst, c.subtractWorkingDaysFromDate(tn.tamilNaduDeliveryDateIst, 2, holidays));
 
-  const holidayTn = c.computeConfirmationSchedule({
+  const sundayTn = c.computeConfirmationSchedule({
     placedAt: new Date('2026-11-15T12:00:00+05:30'),
     destinationState: 'Tamil Nadu',
     tamilNaduEstimate: '6 working days',
     destinationEstimate: '6 working days',
     holidays,
   });
-  const holidayOther = c.computeConfirmationSchedule({
+  const sundayOther = c.computeConfirmationSchedule({
     placedAt: new Date('2026-11-15T12:00:00+05:30'),
     destinationState: 'Kerala',
     tamilNaduEstimate: '6 working days',
     destinationEstimate: '12-15 working days',
     holidays,
   });
-  assert.equal(holidayTn.expectedReadyDateIst, holidayOther.expectedReadyDateIst);
-  assert.equal(holidayTn.deliveryWorkingDays, 7);
-  assert.equal(holidayOther.deliveryWorkingDays, 16);
+  assert.equal(sundayTn.expectedReadyDateIst, sundayOther.expectedReadyDateIst);
+  assert.equal(sundayTn.holidayAdjustmentApplied, false);
+  assert.equal(sundayTn.deliveryWorkingDays, 6);
+  assert.equal(sundayOther.deliveryWorkingDays, 15);
 });
 
 test('dispatch is two eligible working days before the Tamil Nadu delivery date', () => {
@@ -236,7 +238,7 @@ test('Sundays and named holiday objects are skipped while counting, including mo
   assert.equal(leap, '2024-02-29');
 });
 
-test('holiday +1 is applied once even when consecutive holidays follow the order date', () => {
+test('consecutive holidays after the order date are skipped without adding automatic +1', () => {
   const c = loadCalendar();
   const holidays = ['2026-11-17', '2026-11-18'];
   const schedule = c.computeConfirmationSchedule({
@@ -246,9 +248,10 @@ test('holiday +1 is applied once even when consecutive holidays follow the order
     destinationEstimate: '6 working days',
     holidays,
   });
-  assert.equal(schedule.holidayAdjustmentApplied, true);
-  assert.equal(schedule.deliveryWorkingDays, 7);
-  assert.equal(schedule.tamilNaduWorkingDays, 7);
+  assert.equal(schedule.holidayAdjustmentApplied, false);
+  assert.equal(schedule.deliveryWorkingDays, 6);
+  assert.equal(schedule.tamilNaduWorkingDays, 6);
+  assert.equal(schedule.estimatedDeliveryDateIst, '2026-11-25');
   assert.equal(c.isSundayYmd(schedule.expectedReadyDateIst), false);
   assert.equal(c.isNonWorkingYmd(schedule.expectedReadyDateIst, holidays), false);
   assert.equal(c.isNonWorkingYmd(schedule.estimatedDeliveryDateIst, holidays), false);
@@ -381,9 +384,11 @@ test('live website delivery dates match the confirmation email calendar engine',
     holidays,
   });
   assert.equal(schedule.ok, true);
-  assert.equal(schedule.estimatedDeliveryDateIst, '2026-09-03');
+  assert.equal(schedule.holidayAdjustmentApplied, false);
+  // Aug 23 is Sunday; without automatic +1, 8 working days land on Sep 2 (Aug 26 holiday skipped).
+  assert.equal(schedule.estimatedDeliveryDateIst, '2026-09-02');
   const live = api.buildDeliveryEstimateText('8 working days', { startDate: placedAt, holidays });
-  assert.match(live, /September 3, 2026/);
+  assert.match(live, /September 2, 2026/);
   const emailReady = api.formatLongIstDate(schedule.expectedReadyDateIst);
   const emailDelivery = api.formatLongIstDate(schedule.estimatedDeliveryDateIst);
   const dates = api.getConfirmedScheduleDates({ confirmationSchedule: schedule });
@@ -409,12 +414,12 @@ test('live website delivery dates match the confirmation email calendar engine',
   assert.match(api.buildDeliveryEstimateText('12-15 working days', { startDate: monday, holidays: [] }), /December 3, 2026/);
 });
 
-test('approved independent Holiday +1 Tamil Nadu fixtures (Nov 14–18, 7 working days)', () => {
+test('approved Admin working-days Tamil Nadu fixtures (Nov 14–18, 7 working days, no automatic +1)', () => {
   const c = loadCalendar();
   const holidays = [];
   const expected = {
     '2026-11-14': { delivery: '2026-11-23', dispatch: '2026-11-20' },
-    '2026-11-15': { delivery: '2026-11-24', dispatch: '2026-11-21' },
+    '2026-11-15': { delivery: '2026-11-23', dispatch: '2026-11-20' },
     '2026-11-16': { delivery: '2026-11-24', dispatch: '2026-11-21' },
     '2026-11-17': { delivery: '2026-11-25', dispatch: '2026-11-23' },
     '2026-11-18': { delivery: '2026-11-26', dispatch: '2026-11-24' },
@@ -428,7 +433,8 @@ test('approved independent Holiday +1 Tamil Nadu fixtures (Nov 14–18, 7 workin
       holidays,
     });
     assert.equal(schedule.ok, true, orderDate);
-    assert.equal(schedule.calendarVersion, 'holiday-plus-one-v1', orderDate);
+    assert.equal(schedule.calendarVersion, 'admin-working-days-v1', orderDate);
+    assert.equal(schedule.holidayAdjustmentApplied, false, orderDate);
     assert.equal(schedule.estimatedDeliveryDateIst, dates.delivery, orderDate);
     assert.equal(schedule.tamilNaduDeliveryDateIst, dates.delivery, orderDate);
     assert.equal(schedule.expectedReadyDateIst, dates.dispatch, `${orderDate} dispatch`);
@@ -452,13 +458,13 @@ test('approved independent Holiday +1 Tamil Nadu fixtures (Nov 14–18, 7 workin
     assert.ok(kerala.estimatedDeliveryDateIst >= kerala.expectedReadyDateIst, `${orderDate} Kerala after dispatch`);
   }
 
-  // Nov 15 Sunday and Nov 16 Monday sharing Nov 24 delivery is correct under Holiday +1.
-  assert.equal(expected['2026-11-15'].delivery, expected['2026-11-16'].delivery);
+  // Sunday Nov 15 and Saturday Nov 14 share Nov 23 when no automatic +1 is applied.
+  assert.equal(expected['2026-11-14'].delivery, expected['2026-11-15'].delivery);
   assert.equal(c.baseDeliveryYmd('2026-11-14', 7, holidays), '2026-11-23');
-  assert.equal(c.baseDeliveryYmd('2026-11-15', 7, holidays), '2026-11-24');
+  assert.equal(c.baseDeliveryYmd('2026-11-15', 7, holidays), '2026-11-23');
 });
 
-test('consecutive Admin holidays skip counting but still apply only one +1 per order', () => {
+test('consecutive Admin holidays skip counting with no automatic +1/+2/+3', () => {
   const c = loadCalendar();
   const holidays = ['2026-11-25', '2026-11-26'];
   const onHoliday = c.computeConfirmationSchedule({
@@ -469,9 +475,9 @@ test('consecutive Admin holidays skip counting but still apply only one +1 per o
     holidays,
   });
   assert.equal(onHoliday.ok, true);
-  assert.equal(onHoliday.holidayAdjustmentApplied, true);
-  assert.equal(onHoliday.deliveryWorkingDays, 8);
-  assert.equal(onHoliday.estimatedDeliveryDateIst, '2026-12-05');
+  assert.equal(onHoliday.holidayAdjustmentApplied, false);
+  assert.equal(onHoliday.deliveryWorkingDays, 7);
+  assert.equal(onHoliday.estimatedDeliveryDateIst, '2026-12-04');
   assert.equal(c.isNonWorkingYmd(onHoliday.estimatedDeliveryDateIst, holidays), false);
 
   const nextHoliday = c.computeConfirmationSchedule({
@@ -481,11 +487,55 @@ test('consecutive Admin holidays skip counting but still apply only one +1 per o
     destinationEstimate: '7 working days',
     holidays,
   });
-  assert.equal(nextHoliday.holidayAdjustmentApplied, true);
-  assert.equal(nextHoliday.deliveryWorkingDays, 8);
-  // Single +1 each — not +2/+3 from a multi-day holiday span (would land on Dec 7+).
-  assert.equal(nextHoliday.estimatedDeliveryDateIst, '2026-12-05');
-  assert.notEqual(nextHoliday.estimatedDeliveryDateIst, c.baseDeliveryYmd('2026-11-26', 9, holidays));
+  assert.equal(nextHoliday.holidayAdjustmentApplied, false);
+  assert.equal(nextHoliday.deliveryWorkingDays, 7);
+  assert.equal(nextHoliday.estimatedDeliveryDateIst, '2026-12-04');
+  // Would be Dec 5+ if an obsolete automatic +1 were still applied.
+  assert.notEqual(nextHoliday.estimatedDeliveryDateIst, c.addWorkingDaysFromOrderDate('2026-11-26', 8, holidays));
+});
+
+test('holiday adjacent to Sunday, Sunday marked as holiday, and mid-count holidays stay skip-only', () => {
+  const c = loadCalendar();
+  // Friday before a Saturday that is fine; Sunday adjacent holiday Monday.
+  const adjacent = c.computeConfirmationSchedule({
+    placedAt: new Date('2026-11-20T12:00:00+05:30'),
+    destinationState: 'Tamil Nadu',
+    tamilNaduEstimate: '5 working days',
+    destinationEstimate: '5 working days',
+    holidays: ['2026-11-23'],
+  });
+  assert.equal(adjacent.holidayAdjustmentApplied, false);
+  assert.equal(adjacent.deliveryWorkingDays, 5);
+  // After Fri 20: Sat21, skip Sun22, skip Mon23 holiday, Tue24..Fri27 = 5 → Nov 27
+  assert.equal(adjacent.estimatedDeliveryDateIst, '2026-11-27');
+
+  const sundayAlsoHoliday = c.computeConfirmationSchedule({
+    placedAt: new Date('2026-11-22T12:00:00+05:30'),
+    destinationState: 'Tamil Nadu',
+    tamilNaduEstimate: '5 working days',
+    destinationEstimate: '5 working days',
+    holidays: ['2026-11-22'],
+  });
+  assert.equal(sundayAlsoHoliday.holidayAdjustmentApplied, false);
+  assert.equal(sundayAlsoHoliday.deliveryWorkingDays, 5);
+  assert.equal(sundayAlsoHoliday.estimatedDeliveryDateIst, '2026-11-27');
+
+  // Mid-count holiday during backward dispatch subtract.
+  const forwardHoliday = ['2026-11-19'];
+  const schedule = c.computeConfirmationSchedule({
+    placedAt: new Date('2026-11-16T09:00:00+05:30'),
+    destinationState: 'Tamil Nadu',
+    tamilNaduEstimate: '6 working days',
+    destinationEstimate: '6 working days',
+    holidays: forwardHoliday,
+  });
+  assert.equal(schedule.holidayAdjustmentApplied, false);
+  assert.equal(schedule.deliveryWorkingDays, 6);
+  assert.equal(
+    schedule.expectedReadyDateIst,
+    c.subtractWorkingDaysFromDate(schedule.tamilNaduDeliveryDateIst, 2, forwardHoliday),
+  );
+  assert.equal(c.isNonWorkingYmd(schedule.expectedReadyDateIst, forwardHoliday), false);
 });
 
 test('ten same-day orders share one independent delivery and dispatch date', () => {

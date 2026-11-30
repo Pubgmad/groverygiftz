@@ -75,7 +75,7 @@ test('existing and future template reads, edits and variants use the latest sing
 test('central estimates still skip Sundays and configured holidays in the actual expected-date calculation', () => {
   const c = load();
   const value = c.buildCurrentDeliveryEstimate({ ...settings, tamilNaduDeliveryEstimate: '8 working days', deliveryHolidays: ['2026-08-26'] }, 'Tamil Nadu', { startDate: new Date('2026-08-23T12:00:00+05:30') });
-  assert.match(value, /September 3, 2026/);
+  assert.match(value, /September 2, 2026/);
 });
 
 function baseline(file) { return strip(execFileSync('git', ['show', `HEAD:${file}`], { encoding: 'utf8' })); }

@@ -2,11 +2,11 @@ const TIME_ZONE = 'Asia/Kolkata';
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 /**
- * Authoritative website calendar: independent Holiday +1 working-day delivery.
+ * Authoritative website calendar: Admin-configured working-day delivery.
  * Each order is calculated only from its own placement date — no continuous queue,
- * rolling slots, or cumulative backlog.
+ * rolling slots, cumulative backlog, or automatic Sunday/holiday +1.
  */
-export const CONFIRMATION_CALENDAR_VERSION = 'holiday-plus-one-v1';
+export const CONFIRMATION_CALENDAR_VERSION = 'admin-working-days-v1';
 
 const pad2 = (value) => String(value).padStart(2, '0');
 
@@ -139,15 +139,15 @@ export function formatShortIstDate(ymd) {
 }
 
 /**
- * Independent Holiday +1 delivery date.
- * Order date is Day 0. Count eligible working days after it.
- * If the order date itself is Sunday or an Admin holiday, add exactly one extra eligible working day (once).
+ * Admin-configured delivery date.
+ * Order date is Day 0. Count exactly `estimateWorkingDays` eligible working days after it.
+ * Sundays and Admin holidays are skipped while counting, but placing an order on a
+ * non-working day does not add an automatic extra day.
  */
 export function baseDeliveryYmd(orderDateYmd, estimateWorkingDays, holidays = []) {
   const days = Number(estimateWorkingDays);
   if (!parseYmd(orderDateYmd) || !Number.isInteger(days) || days < 1) return '';
-  const adjusted = days + (isNonWorkingYmd(orderDateYmd, holidays) ? 1 : 0);
-  return addWorkingDaysFromOrderDate(orderDateYmd, adjusted, holidays);
+  return addWorkingDaysFromOrderDate(orderDateYmd, days, holidays);
 }
 
 function countWorkingDaysAfter(orderDateYmd, throughYmd, holidays = []) {
@@ -176,9 +176,10 @@ export function computeConfirmationSchedule({
   const destDays = parseMaxWorkingDays(destLabel);
   if (!tnDays || !destDays) return { ok: false, reason: 'missing_delivery_estimate' };
 
-  const holidayAdjustmentApplied = isNonWorkingYmd(orderDateIst, holidays);
-  const tamilNaduWorkingDays = tnDays + (holidayAdjustmentApplied ? 1 : 0);
-  const deliveryWorkingDays = destDays + (holidayAdjustmentApplied ? 1 : 0);
+  // No automatic Sunday/holiday +1 — Admin max working days are used as-is.
+  const holidayAdjustmentApplied = false;
+  const tamilNaduWorkingDays = tnDays;
+  const deliveryWorkingDays = destDays;
 
   // Raw Admin TN span must leave room for dispatch = delivery − 2 working days.
   if (tnDays < 3) return { ok: false, reason: 'tn_dispatch_offset_invalid' };

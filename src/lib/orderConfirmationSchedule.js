@@ -84,7 +84,7 @@ export async function persistOrderConfirmationSchedule(orderDoc, settings = {}, 
     calendarVersion: schedule.calendarVersion,
     computedAt: schedule.computedAt,
   };
-  // Preserve any historical continuous-queue epoch marker; new holiday-plus-one schedules omit it.
+  // Preserve any historical continuous-queue epoch marker; new admin-working-days schedules omit it.
   if (schedule.queueEpochIst) {
     orderDoc.confirmationSchedule.queueEpochIst = schedule.queueEpochIst;
   }
