@@ -386,10 +386,14 @@ function SavedPreviewCard({
   frameLabel,
   originalHref,
   originalFilename,
+  originalSizeText = '',
   previewFilename,
   instructions,
   adjustments,
 }) {
+  const originalButtonLabel = originalSizeText
+    ? `Download Original (${originalSizeText})`
+    : 'Download Original';
   return (
     <div className="min-w-0 max-w-full overflow-hidden rounded-md border border-primary-100 bg-white p-2 space-y-2">
       <div className="flex min-w-0 flex-col gap-0.5">
@@ -418,7 +422,7 @@ function SavedPreviewCard({
         {originalHref ? (
           <DownloadButton href={originalHref} filename={originalFilename} fullWidth>
             <FiDownload size={14} aria-hidden="true" />
-            Download Original
+            <span className="min-w-0 break-words">{originalButtonLabel}</span>
           </DownloadButton>
         ) : (
           <span className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg border border-dashed border-gray-200 bg-gray-50 px-3 py-2.5 text-center text-xs font-semibold text-gray-500">
@@ -486,6 +490,7 @@ function PreviewDetails({ preview, productTitle = '', variant = '' }) {
               frameLabel={`Frame: ${entry.width || dims?.width || '-'} x ${entry.height || dims?.height || '-'} ${entry.unit || 'inch'}`}
               originalHref={originalHref}
               originalFilename={originalFilename}
+              originalSizeText={formatFileSize(originalFile?.size)}
               previewFilename={previewFilename}
               instructions={entry.instructions}
               adjustments={entry.adjustments}
@@ -531,6 +536,7 @@ function PreviewDetails({ preview, productTitle = '', variant = '' }) {
           frameLabel={preview.previewTitle || preview.aspectRatio ? `Frame: ${preview.previewTitle || '-'} · Ratio: ${preview.aspectRatio || '-'}` : ''}
           originalHref={legacyOriginalHref}
           originalFilename={originalFilename}
+          originalSizeText={formatFileSize(legacyOriginal?.size)}
           previewFilename={previewFilename}
           adjustments={preview.adjustments}
         />
@@ -548,6 +554,7 @@ export default function AdminOrdersPage() {
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState(null);
   const [trackingDraft, setTrackingDraft] = useState('');
+  const [trackingSaving, setTrackingSaving] = useState(false);
   const [orderFilter, setOrderFilter] = useState('');
   const [nameFilter, setNameFilter] = useState('');
   const [mobileFilter, setMobileFilter] = useState('');
@@ -716,18 +723,29 @@ export default function AdminOrdersPage() {
   };
 
   const updateTracking = async (id, trackingNumber) => {
-    if (!writable) return;
-    const res = await fetch(`/api/orders/${id}`, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trackingNumber: trackingNumber.trim() }),
-    });
-    if (!res.ok) {
+    if (!writable || trackingSaving) return;
+    const nextTracking = String(trackingNumber || '').trim();
+    setTrackingSaving(true);
+    try {
+      const res = await fetch(`/api/orders/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trackingNumber: nextTracking }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data?.error || 'Failed to save tracking ID');
+        return;
+      }
+      toast.success('ST Couriers tracking ID saved. Customer can see it in My Account.');
+      setTrackingDraft(data?.trackingNumber || nextTracking);
+      setSelected(data);
+      await fetchOrders();
+    } catch {
       toast.error('Failed to save tracking ID');
-      return;
+    } finally {
+      setTrackingSaving(false);
     }
-    toast.success('ST Couriers tracking ID saved. Customer can see it in My Account.');
-    const data = await res.json();
-    setSelected(data);
-    await fetchOrders();
   };
 
   const toggleChecked = (id, nextChecked) => {
@@ -1202,8 +1220,23 @@ export default function AdminOrdersPage() {
                 <div className="min-w-0 border rounded-lg p-3 bg-gray-50 space-y-2 break-words">
                   <p className="text-xs text-gray-600 leading-relaxed"><strong>ST Couriers tracking ID:</strong> after booking the parcel with ST Couriers, paste the tracking ID here. Customers can copy it and open the ST website.</p>
                   <label className="text-xs font-medium text-gray-700">Tracking ID</label>
-                  <input disabled={!writable} value={trackingDraft} onChange={(e) => setTrackingDraft(e.target.value)} placeholder="Enter ST Couriers tracking ID" className="min-w-0 max-w-full border rounded-lg px-3 py-2 text-sm font-mono w-full disabled:bg-gray-100" />
-                  {writable && <button type="button" onClick={() => updateTracking(selected._id, trackingDraft)} className="text-sm px-4 py-2 rounded-lg bg-primary-600 text-white font-semibold hover:bg-primary-700">Save tracking ID</button>}
+                  <input
+                    disabled={!writable || trackingSaving}
+                    value={trackingDraft}
+                    onChange={(e) => setTrackingDraft(e.target.value)}
+                    placeholder="Enter ST Couriers tracking ID"
+                    className="min-w-0 max-w-full border rounded-lg px-3 py-2 text-sm font-mono w-full disabled:bg-gray-100"
+                  />
+                  {writable && (
+                    <button
+                      type="button"
+                      disabled={trackingSaving}
+                      onClick={() => updateTracking(selected._id, trackingDraft)}
+                      className="w-full sm:w-auto text-sm px-4 py-2.5 min-h-[44px] rounded-lg bg-primary-600 text-white font-semibold hover:bg-primary-700 disabled:opacity-60 disabled:cursor-not-allowed"
+                    >
+                      {trackingSaving ? 'Saving…' : 'Save tracking ID'}
+                    </button>
+                  )}
                 </div>
 
                 <h3 className="font-semibold mt-4">Items</h3>

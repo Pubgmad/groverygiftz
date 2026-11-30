@@ -40,6 +40,8 @@ assert.match(previewBlock, /<img/);
 assert.match(previewBlock, /object-contain/);
 assert.match(previewBlock, /loading="lazy"/);
 assert.match(previewBlock, /Download Original/);
+assert.match(previewBlock, /originalSizeText/);
+assert.match(previewBlock, /formatFileSize\(originalFile\?\.size\)/);
 assert.match(previewBlock, /Download Preview/);
 assert.match(previewBlock, /buildFrameDownloadFilename/);
 assert.match(previewBlock, /originalDownloadHref\(originalFile,\s*originalFilename\)|originalDownloadHref\(legacyOriginal,\s*originalFilename\)/);

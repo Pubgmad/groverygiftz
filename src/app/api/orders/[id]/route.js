@@ -94,15 +94,8 @@ export async function PUT(req, { params }) {
       if (earliest) order.dispatchDate = new Date(earliest);
     }
   }
-  if (trackingTouched) {
-    const handedOver = order.pickupStatus === 'handed_over'
-      || (Array.isArray(order.parcelRefs) && order.parcelRefs.length > 0);
-    if (!handedOver) {
-      return NextResponse.json({
-        error: 'Courier handover must be recorded before tracking details',
-      }, { status: 409 });
-    }
-  }
+  // Standalone Admin "Save tracking ID" must persist without requiring Courier & Dispatch Details.
+  // Parcel sync below still runs only when parcelRefs already exist; status/dispatch dates are untouched.
   if (patch.trackingNumber !== undefined) {
     order.trackingNumber = patch.trackingNumber;
   }
