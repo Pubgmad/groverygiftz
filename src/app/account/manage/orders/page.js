@@ -124,12 +124,24 @@ const fileSizeLabel = (file) => {
   const size = formatFileSize(file?.size);
   return size ? ` (${size})` : '';
 };
-const originalDownloadHref = (file) => {
+const withDownloadName = (href, downloadName) => {
+  if (!href || !downloadName) return href || '';
+  try {
+    const url = new URL(href, 'https://local.invalid');
+    url.searchParams.set('name', downloadName);
+    return `${url.pathname}${url.search}`;
+  } catch {
+    const joiner = href.includes('?') ? '&' : '?';
+    return `${href}${joiner}name=${encodeURIComponent(downloadName)}`;
+  }
+};
+
+const originalDownloadHref = (file, downloadName = '') => {
   if (!file?.url) return '';
-  if (file.originalUrl) return file.originalUrl;
-  if (!String(file.url).startsWith('/customizations/')) return file.url;
+  if (file.originalUrl) return withDownloadName(file.originalUrl, downloadName);
+  if (!String(file.url).startsWith('/customizations/')) return withDownloadName(file.url, downloadName);
   const filename = String(file.url).split('/').pop();
-  const name = file.name || filename || 'original-upload';
+  const name = downloadName || file.name || filename || 'original-upload';
   return `/api/customization-upload/original/${encodeURIComponent(filename)}?name=${encodeURIComponent(name)}`;
 };
 const getFileExtension = (file = {}) => {
@@ -145,13 +157,62 @@ const buildDownloadName = (prefix, label, index, file) => {
   return `${prefix}-${safeLabel}-${index + 1}.${getFileExtension(file)}`;
 };
 
-function DownloadButton({ href, filename, children, tone = 'primary' }) {
+const sanitizeFilenamePart = (value, fallback = 'item') => {
+  const cleaned = String(value || '')
+    .normalize('NFKD')
+    .replace(/[^\w.\-]+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_|_$/g, '')
+    .slice(0, 48);
+  return cleaned || fallback;
+};
+
+const sizeLabelFromVariant = (variant = '') => {
+  const match = String(variant || '').match(/(\d+)\s*[x×*]\s*(\d+)/i);
+  return match ? `${match[1]}x${match[2]}` : '';
+};
+
+const sizeLabelFromPreviewEntry = (entry = {}, variant = '') => {
+  const width = entry?.width;
+  const height = entry?.height;
+  if (width != null && height != null && String(width).trim() !== '' && String(height).trim() !== '') {
+    return `${width}x${height}`;
+  }
+  return sizeLabelFromVariant(variant);
+};
+
+/** Order-wise download filename: OrderID_Product_Size_Unit_Original|Preview.ext */
+const buildOrderAssetFilename = ({
+  orderNumber,
+  productTitle,
+  size,
+  unitIndex,
+  kind,
+  file,
+}) => {
+  const parts = [
+    sanitizeFilenamePart(orderNumber, 'Order'),
+    sanitizeFilenamePart(productTitle, 'Product'),
+  ];
+  if (size) parts.push(sanitizeFilenamePart(size, 'Size'));
+  parts.push(String(Math.max(1, Number(unitIndex) || 1)).padStart(2, '0'));
+  parts.push(kind === 'Original' ? 'Original' : 'Preview');
+  return `${parts.join('_')}.${getFileExtension(file)}`;
+};
+
+function DownloadButton({ href, filename, children, tone = 'primary', fullWidth = false }) {
   if (!href) return null;
   const styles = tone === 'accent'
     ? 'border-accent-200 bg-accent-50 text-accent-700 hover:bg-accent-100'
     : 'border-primary-200 bg-primary-50 text-primary-700 hover:bg-primary-100';
   return (
-    <a href={href} download={filename} target="_blank" rel="noopener noreferrer" className={`inline-flex min-h-[40px] min-w-0 max-w-full shrink-0 items-center justify-center rounded-lg border px-3 py-2 text-center text-xs font-bold whitespace-normal break-words transition ${styles}`}>
+    <a
+      href={href}
+      download={filename}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border px-3 py-2.5 text-center text-xs font-bold transition ${fullWidth ? 'w-full' : 'min-w-0 max-w-full shrink-0'} ${styles}`}
+    >
       {children}
     </a>
   );
@@ -296,7 +357,9 @@ function SavedPreviewCard({
   productTitle,
   variant,
   frameLabel,
-  downloadName,
+  originalHref,
+  originalFilename,
+  previewFilename,
   instructions,
   adjustments,
 }) {
@@ -309,29 +372,46 @@ function SavedPreviewCard({
         {frameLabel ? <p className="min-w-0 text-[11px] text-gray-500 break-words">{frameLabel}</p> : null}
       </div>
       {previewSrc ? (
-        <div className="min-w-0 space-y-2">
-          <a href={previewSrc} target="_blank" rel="noopener noreferrer" className="block max-w-full overflow-hidden rounded-lg border bg-gray-50">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={previewSrc}
-              alt={label || 'Saved customization preview'}
-              loading="lazy"
-              decoding="async"
-              className="mx-auto max-h-72 w-full max-w-full object-contain"
-            />
-          </a>
-          <DownloadButton href={previewSrc} filename={downloadName} tone="accent">
-            <span className="inline-flex items-center gap-1"><FiDownload size={14} /> Download preview</span>
-          </DownloadButton>
-        </div>
+        <a href={previewSrc} target="_blank" rel="noopener noreferrer" className="block max-w-full overflow-hidden rounded-lg border bg-gray-50">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={previewSrc}
+            alt={label || 'Saved customization preview'}
+            loading="lazy"
+            decoding="async"
+            className="mx-auto max-h-72 w-full max-w-full object-contain"
+          />
+        </a>
       ) : (
         <p className="rounded-lg border border-dashed border-gray-200 bg-gray-50 px-3 py-2 text-[11px] font-medium text-gray-500">
           No saved preview
         </p>
       )}
+      <div className="grid min-w-0 w-full grid-cols-1 gap-2 sm:grid-cols-2">
+        {originalHref ? (
+          <DownloadButton href={originalHref} filename={originalFilename} fullWidth>
+            <FiDownload size={14} aria-hidden="true" />
+            Download Original
+          </DownloadButton>
+        ) : (
+          <span className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg border border-dashed border-gray-200 bg-gray-50 px-3 py-2.5 text-center text-xs font-semibold text-gray-500">
+            Original unavailable
+          </span>
+        )}
+        {previewSrc ? (
+          <DownloadButton href={previewSrc} filename={previewFilename} tone="accent" fullWidth>
+            <FiDownload size={14} aria-hidden="true" />
+            Download Preview
+          </DownloadButton>
+        ) : (
+          <span className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg border border-dashed border-gray-200 bg-gray-50 px-3 py-2.5 text-center text-xs font-semibold text-gray-500">
+            Preview unavailable
+          </span>
+        )}
+      </div>
       {instructions ? <p className="text-xs text-gray-700 break-words"><span className="font-medium">Instructions:</span> {instructions}</p> : null}
       {adjustments ? (
-        <p className="text-xs text-gray-700 break-words">
+        <p className="text-xs text-gray-700 break-words [overflow-wrap:anywhere]">
           <span className="font-medium">Saved alignment:</span> zoom {adjustments.zoom}, x {adjustments.x}, y {adjustments.y}
           {adjustments.orientation ? `, direction ${adjustments.orientation}` : ''}
           {adjustments.filter ? `, filter ${adjustments.filter}` : ''}
@@ -341,7 +421,7 @@ function SavedPreviewCard({
   );
 }
 
-function PreviewDetails({ preview, productTitle = '', variant = '' }) {
+function PreviewDetails({ preview, productTitle = '', variant = '', orderNumber = '' }) {
   const previews = Array.isArray(preview?.previews) ? preview.previews : [];
   if (previews.length > 0) {
     return (
@@ -350,15 +430,38 @@ function PreviewDetails({ preview, productTitle = '', variant = '' }) {
         {preview.previewTitle ? <p><span className="font-medium">Preview set:</span> {preview.previewTitle}</p> : null}
         {previews.map((entry, index) => {
           const finalPreviewUrl = resolveSavedFinalPreviewSrc(entry);
+          // Stable per-entry association from the saved preview record — not positional guessing across items.
+          const originalFile = isUploadedFile(entry.uploadedFile) ? entry.uploadedFile : null;
+          const size = sizeLabelFromPreviewEntry(entry, variant);
+          const unitIndex = index + 1;
+          const originalFilename = buildOrderAssetFilename({
+            orderNumber,
+            productTitle,
+            size,
+            unitIndex,
+            kind: 'Original',
+            file: originalFile || { name: 'original.jpg' },
+          });
+          const previewFilename = buildOrderAssetFilename({
+            orderNumber,
+            productTitle,
+            size,
+            unitIndex,
+            kind: 'Preview',
+            file: entry.finalPreviewImage || { url: finalPreviewUrl, type: 'image/jpeg', name: 'preview.jpg' },
+          });
+          const originalHref = originalFile ? originalDownloadHref(originalFile, originalFilename) : '';
           return (
             <SavedPreviewCard
               key={`${entry.areaLabel || 'area'}-${index}`}
               previewSrc={finalPreviewUrl}
-              label={entry.areaLabel || `Unit ${index + 1}`}
+              label={entry.areaLabel || `Unit ${unitIndex}`}
               productTitle={productTitle}
               variant={variant}
               frameLabel={`Frame: ${entry.width || '-'} x ${entry.height || '-'} ${entry.unit || 'inch'}`}
-              downloadName={buildDownloadName('customized-preview', entry.areaLabel, index, entry.finalPreviewImage || { url: finalPreviewUrl, type: 'image/jpeg' })}
+              originalHref={originalHref}
+              originalFilename={originalFilename}
+              previewFilename={previewFilename}
               instructions={entry.instructions}
               adjustments={entry.adjustments}
             />
@@ -372,8 +475,27 @@ function PreviewDetails({ preview, productTitle = '', variant = '' }) {
     finalPreviewImage: preview?.finalPreviewImage,
     finalPreviewDataUrl: preview?.finalPreviewDataUrl,
   });
-  // Legacy single-preview records: show preview image when saved; never substitute the original upload.
-  if (legacyPreviewUrl || preview?.uploadedFile?.url || preview?.previewTitle || preview?.aspectRatio) {
+  const legacyOriginal = isUploadedFile(preview?.uploadedFile) ? preview.uploadedFile : null;
+  // Legacy single-preview records: show preview image when saved; never substitute the original upload as the preview.
+  if (legacyPreviewUrl || legacyOriginal || preview?.previewTitle || preview?.aspectRatio) {
+    const size = sizeLabelFromVariant(variant) || sizeLabelFromPreviewEntry(preview, variant);
+    const originalFilename = buildOrderAssetFilename({
+      orderNumber,
+      productTitle,
+      size,
+      unitIndex: 1,
+      kind: 'Original',
+      file: legacyOriginal || { name: 'original.jpg' },
+    });
+    const previewFilename = buildOrderAssetFilename({
+      orderNumber,
+      productTitle,
+      size,
+      unitIndex: 1,
+      kind: 'Preview',
+      file: preview.finalPreviewImage || { url: legacyPreviewUrl, type: 'image/jpeg', name: 'preview.jpg' },
+    });
+    const legacyOriginalHref = legacyOriginal ? originalDownloadHref(legacyOriginal, originalFilename) : '';
     return (
       <div className="min-w-0 max-w-full overflow-hidden rounded-md bg-primary-50 border border-primary-100 p-2 space-y-2 text-xs text-gray-700 break-words">
         <p className="font-semibold text-primary-800">Saved Customization Preview</p>
@@ -383,7 +505,9 @@ function PreviewDetails({ preview, productTitle = '', variant = '' }) {
           productTitle={productTitle}
           variant={variant}
           frameLabel={preview.previewTitle || preview.aspectRatio ? `Frame: ${preview.previewTitle || '-'} · Ratio: ${preview.aspectRatio || '-'}` : ''}
-          downloadName={buildDownloadName('customized-preview', preview.sourceField || 'preview', 0, preview.finalPreviewImage || { url: legacyPreviewUrl, type: 'image/jpeg' })}
+          originalHref={legacyOriginalHref}
+          originalFilename={originalFilename}
+          previewFilename={previewFilename}
           adjustments={preview.adjustments}
         />
       </div>
@@ -1072,6 +1196,7 @@ export default function AdminOrdersPage() {
                           preview={item.customizationPreview}
                           productTitle={item.title}
                           variant={item.variant}
+                          orderNumber={selected.orderNumber}
                         />
                       )}
                     </div>

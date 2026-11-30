@@ -33,13 +33,27 @@ const custom = ordersPage.slice(customStart, ordersPage.indexOf('function Collag
 assert.doesNotMatch(custom, /<img /);
 assert.match(custom, /CustomerPhotoFileList/);
 
-// Final saved preview may render an <img>; originals must never be used as the preview src fallback.
+// Final saved preview may render an <img>; originals download via entry.uploadedFile only (not as <img> src).
 const previewStart = ordersPage.indexOf('function resolveSavedFinalPreviewSrc');
 const previewBlock = ordersPage.slice(previewStart, ordersPage.indexOf('export default function AdminOrdersPage'));
 assert.match(previewBlock, /<img/);
 assert.match(previewBlock, /object-contain/);
-assert.doesNotMatch(previewBlock, /uploadedFile\)\s*\|\|/);
-assert.doesNotMatch(previewBlock, /originalDownloadHref\(entry\.uploadedFile\)/);
+assert.match(previewBlock, /loading="lazy"/);
+assert.match(previewBlock, /Download Original/);
+assert.match(previewBlock, /Download Preview/);
+assert.match(previewBlock, /buildOrderAssetFilename/);
+assert.match(previewBlock, /originalDownloadHref\(originalFile,\s*originalFilename\)|originalDownloadHref\(legacyOriginal,\s*originalFilename\)/);
+assert.match(previewBlock, /fullWidth/);
+assert.match(previewBlock, /grid-cols-1 gap-2 sm:grid-cols-2/);
+assert.match(previewBlock, /Original unavailable/);
+assert.match(ordersPage, /withDownloadName/);
+assert.doesNotMatch(previewBlock, /src=\{original/);
+assert.doesNotMatch(ordersPage, /function CustomerPhotoThumb/);
+
+// Dynamic filename helper uses order/product/size/unit/kind parts.
+assert.match(ordersPage, /buildOrderAssetFilename/);
+assert.match(ordersPage, /kind === 'Original' \? 'Original' : 'Preview'/);
+assert.match(ordersPage, /sizeLabelFromPreviewEntry/);
 
 assert.doesNotMatch(opsPanel, /Customer photos by product \/ size/);
 assert.match(opsPanel, /Photo replacements/);
