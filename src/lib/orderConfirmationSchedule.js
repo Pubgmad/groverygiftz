@@ -82,9 +82,12 @@ export async function persistOrderConfirmationSchedule(orderDoc, settings = {}, 
     expectedReadyDateIst: schedule.expectedReadyDateIst,
     estimatedDeliveryDateIst: schedule.estimatedDeliveryDateIst,
     calendarVersion: schedule.calendarVersion,
-    queueEpochIst: schedule.queueEpochIst,
     computedAt: schedule.computedAt,
   };
+  // Preserve any historical continuous-queue epoch marker; new holiday-plus-one schedules omit it.
+  if (schedule.queueEpochIst) {
+    orderDoc.confirmationSchedule.queueEpochIst = schedule.queueEpochIst;
+  }
   if (!orderDoc.expectedDispatchDate) {
     orderDoc.expectedDispatchDate = dispatchDateFromReadyYmd(schedule.expectedReadyDateIst);
   }

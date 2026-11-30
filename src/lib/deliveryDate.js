@@ -1,6 +1,6 @@
 import {
   addWorkingDaysFromOrderDate,
-  continuousDeliveryYmd,
+  baseDeliveryYmd,
   formatLongIstDate,
   istYmd,
   parseMaxWorkingDays,
@@ -92,7 +92,7 @@ export function buildDeliveryEstimateText(baseEstimate, options = {}) {
   const start = options.startDate || Date.now();
   const orderDateIst = istYmd(start);
   if (!orderDateIst) return label;
-  const ymd = continuousDeliveryYmd(orderDateIst, maxDays, holidays);
+  const ymd = baseDeliveryYmd(orderDateIst, maxDays, holidays);
   const expected = formatLongIstDate(ymd);
   if (!expected) return label;
   return `${label} - expected by ${expected} (Sundays and government/public holidays skipped)`;

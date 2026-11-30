@@ -11,7 +11,7 @@ const strip = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8'
 function loadCalendar() {
   const context = { console, Intl };
   vm.createContext(context);
-  vm.runInContext(`${strip('src/lib/businessCalendar.js')}\nthis.api = { istYmd, parseMaxWorkingDays, isSundayYmd, isNonWorkingYmd, addWorkingDaysFromOrderDate, subtractWorkingDaysFromDate, continuousDeliveryYmd, computeConfirmationSchedule, formatLongIstDate, weekdayUtcYmd, addCalendarDaysYmd, CONTINUOUS_QUEUE_EPOCH_IST, CONFIRMATION_CALENDAR_VERSION };`, context);
+  vm.runInContext(`${strip('src/lib/businessCalendar.js')}\nthis.api = { istYmd, parseMaxWorkingDays, isSundayYmd, isNonWorkingYmd, addWorkingDaysFromOrderDate, subtractWorkingDaysFromDate, baseDeliveryYmd, computeConfirmationSchedule, formatLongIstDate, weekdayUtcYmd, addCalendarDaysYmd, CONFIRMATION_CALENDAR_VERSION };`, context);
   return context.api;
 }
 
@@ -42,7 +42,7 @@ test('max of Admin range is used and invalid estimates are rejected', () => {
   assert.equal(c.parseMaxWorkingDays(''), null);
 });
 
-test('Monday working-day Tamil Nadu 6-day schedule advances the continuous queue from Sunday', () => {
+test('Monday working-day Tamil Nadu 6-day schedule uses independent Holiday +1 (no queue)', () => {
   const c = loadCalendar();
   const placedAt = new Date('2026-11-16T11:00:00+05:30');
   assert.equal(c.istYmd(placedAt), '2026-11-16');
@@ -56,9 +56,9 @@ test('Monday working-day Tamil Nadu 6-day schedule advances the continuous queue
   });
   assert.equal(schedule.ok, true);
   assert.equal(schedule.holidayAdjustmentApplied, false);
-  assert.equal(schedule.calendarVersion, 'continuous-queue-v1');
-  assert.equal(schedule.expectedReadyDateIst, '2026-11-21');
-  assert.equal(schedule.estimatedDeliveryDateIst, '2026-11-24');
+  assert.equal(schedule.calendarVersion, 'holiday-plus-one-v1');
+  assert.equal(schedule.expectedReadyDateIst, '2026-11-20');
+  assert.equal(schedule.estimatedDeliveryDateIst, '2026-11-23');
   assert.equal(c.isNonWorkingYmd(schedule.expectedReadyDateIst, []), false);
   assert.equal(c.isNonWorkingYmd(schedule.estimatedDeliveryDateIst, []), false);
 });
@@ -133,9 +133,9 @@ test('Tamil Nadu 6-8 and other-state 12-15 share dispatch and use max days, incl
     holidays,
   });
   assert.equal(tn.expectedReadyDateIst, mh.expectedReadyDateIst);
-  assert.equal(tn.estimatedDeliveryDateIst, '2026-11-26');
-  assert.equal(mh.estimatedDeliveryDateIst, '2026-12-04');
-  assert.equal(tn.expectedReadyDateIst, '2026-11-24');
+  assert.equal(tn.estimatedDeliveryDateIst, '2026-11-25');
+  assert.equal(mh.estimatedDeliveryDateIst, '2026-12-03');
+  assert.equal(tn.expectedReadyDateIst, '2026-11-23');
   assert.equal(tn.expectedReadyDateIst, c.subtractWorkingDaysFromDate(tn.tamilNaduDeliveryDateIst, 2, holidays));
 
   const holidayTn = c.computeConfirmationSchedule({
@@ -327,7 +327,7 @@ test('same Indian order date shares dispatch across states', () => {
     holidays: [],
   }).expectedReadyDateIst);
   assert.deepEqual(new Set(ready).size, 1);
-  assert.equal(ready[0], '2026-11-21');
+  assert.equal(ready[0], '2026-11-20');
 });
 
 test('email layout stays table-based, escaped, and 600px wide for long names and many products', () => {
@@ -405,31 +405,21 @@ test('live website delivery dates match the confirmation email calendar engine',
     holidays: [],
   });
   assert.equal(tn.expectedReadyDateIst, other.expectedReadyDateIst);
-  assert.match(api.buildDeliveryEstimateText('6 working days', { startDate: monday, holidays: [] }), /November 24, 2026/);
-  assert.match(api.buildDeliveryEstimateText('12-15 working days', { startDate: monday, holidays: [] }), /December 4, 2026/);
+  assert.match(api.buildDeliveryEstimateText('6 working days', { startDate: monday, holidays: [] }), /November 23, 2026/);
+  assert.match(api.buildDeliveryEstimateText('12-15 working days', { startDate: monday, holidays: [] }), /December 3, 2026/);
 });
 
-test('approved continuous Tamil Nadu queue matches Nov 15–27 fixture with feasible shared dispatch', () => {
+test('approved independent Holiday +1 Tamil Nadu fixtures (Nov 14–18, 7 working days)', () => {
   const c = loadCalendar();
-  assert.equal(c.CONTINUOUS_QUEUE_EPOCH_IST, '2026-11-15');
-  const holidays = ['2026-11-25', '2026-11-26'];
+  const holidays = [];
   const expected = {
-    '2026-11-15': '2026-11-24',
-    '2026-11-16': '2026-11-27',
-    '2026-11-17': '2026-11-28',
-    '2026-11-18': '2026-11-30',
-    '2026-11-19': '2026-12-01',
-    '2026-11-20': '2026-12-02',
-    '2026-11-21': '2026-12-03',
-    '2026-11-22': '2026-12-04',
-    '2026-11-23': '2026-12-05',
-    '2026-11-24': '2026-12-07',
-    '2026-11-25': '2026-12-08',
-    '2026-11-26': '2026-12-09',
-    '2026-11-27': '2026-12-10',
+    '2026-11-14': { delivery: '2026-11-23', dispatch: '2026-11-20' },
+    '2026-11-15': { delivery: '2026-11-24', dispatch: '2026-11-21' },
+    '2026-11-16': { delivery: '2026-11-24', dispatch: '2026-11-21' },
+    '2026-11-17': { delivery: '2026-11-25', dispatch: '2026-11-23' },
+    '2026-11-18': { delivery: '2026-11-26', dispatch: '2026-11-24' },
   };
-  let previous = '';
-  for (const [orderDate, delivery] of Object.entries(expected)) {
+  for (const [orderDate, dates] of Object.entries(expected)) {
     const schedule = c.computeConfirmationSchedule({
       placedAt: new Date(`${orderDate}T12:00:00+05:30`),
       destinationState: 'Tamil Nadu',
@@ -438,24 +428,17 @@ test('approved continuous Tamil Nadu queue matches Nov 15–27 fixture with feas
       holidays,
     });
     assert.equal(schedule.ok, true, orderDate);
-    assert.equal(schedule.estimatedDeliveryDateIst, delivery, orderDate);
-    assert.equal(schedule.tamilNaduDeliveryDateIst, delivery, orderDate);
+    assert.equal(schedule.calendarVersion, 'holiday-plus-one-v1', orderDate);
+    assert.equal(schedule.estimatedDeliveryDateIst, dates.delivery, orderDate);
+    assert.equal(schedule.tamilNaduDeliveryDateIst, dates.delivery, orderDate);
+    assert.equal(schedule.expectedReadyDateIst, dates.dispatch, `${orderDate} dispatch`);
     assert.equal(
       schedule.expectedReadyDateIst,
-      c.subtractWorkingDaysFromDate(delivery, 2, holidays),
-      `${orderDate} dispatch`,
+      c.subtractWorkingDaysFromDate(dates.delivery, 2, holidays),
+      `${orderDate} dispatch formula`,
     );
-    assert.ok(schedule.expectedReadyDateIst > orderDate, `${orderDate} dispatch after order`);
     assert.equal(c.isNonWorkingYmd(schedule.expectedReadyDateIst, holidays), false);
     assert.equal(c.isNonWorkingYmd(schedule.estimatedDeliveryDateIst, holidays), false);
-    if (previous) {
-      assert.equal(
-        schedule.estimatedDeliveryDateIst,
-        c.addWorkingDaysFromOrderDate(previous, 1, holidays),
-        `${orderDate} continuous next slot`,
-      );
-    }
-    previous = schedule.estimatedDeliveryDateIst;
 
     const kerala = c.computeConfirmationSchedule({
       placedAt: new Date(`${orderDate}T12:00:00+05:30`),
@@ -465,16 +448,47 @@ test('approved continuous Tamil Nadu queue matches Nov 15–27 fixture with feas
       holidays,
     });
     assert.equal(kerala.ok, true, `${orderDate} Kerala`);
-    assert.equal(kerala.expectedReadyDateIst, schedule.expectedReadyDateIst, `${orderDate} shared dispatch`);
+    assert.equal(kerala.expectedReadyDateIst, schedule.expectedReadyDateIst, `${orderDate} shared TN dispatch`);
     assert.ok(kerala.estimatedDeliveryDateIst >= kerala.expectedReadyDateIst, `${orderDate} Kerala after dispatch`);
   }
 
-  // Empty intervening dates still consume queue slots.
-  assert.equal(c.continuousDeliveryYmd('2026-11-18', 7, holidays), '2026-11-30');
-  assert.equal(c.continuousDeliveryYmd('2026-11-18', 7, holidays), expected['2026-11-18']);
+  // Nov 15 Sunday and Nov 16 Monday sharing Nov 24 delivery is correct under Holiday +1.
+  assert.equal(expected['2026-11-15'].delivery, expected['2026-11-16'].delivery);
+  assert.equal(c.baseDeliveryYmd('2026-11-14', 7, holidays), '2026-11-23');
+  assert.equal(c.baseDeliveryYmd('2026-11-15', 7, holidays), '2026-11-24');
 });
 
-test('ten same-day orders share one continuous delivery and dispatch date', () => {
+test('consecutive Admin holidays skip counting but still apply only one +1 per order', () => {
+  const c = loadCalendar();
+  const holidays = ['2026-11-25', '2026-11-26'];
+  const onHoliday = c.computeConfirmationSchedule({
+    placedAt: new Date('2026-11-25T12:00:00+05:30'),
+    destinationState: 'Tamil Nadu',
+    tamilNaduEstimate: '7 working days',
+    destinationEstimate: '7 working days',
+    holidays,
+  });
+  assert.equal(onHoliday.ok, true);
+  assert.equal(onHoliday.holidayAdjustmentApplied, true);
+  assert.equal(onHoliday.deliveryWorkingDays, 8);
+  assert.equal(onHoliday.estimatedDeliveryDateIst, '2026-12-05');
+  assert.equal(c.isNonWorkingYmd(onHoliday.estimatedDeliveryDateIst, holidays), false);
+
+  const nextHoliday = c.computeConfirmationSchedule({
+    placedAt: new Date('2026-11-26T12:00:00+05:30'),
+    destinationState: 'Tamil Nadu',
+    tamilNaduEstimate: '7 working days',
+    destinationEstimate: '7 working days',
+    holidays,
+  });
+  assert.equal(nextHoliday.holidayAdjustmentApplied, true);
+  assert.equal(nextHoliday.deliveryWorkingDays, 8);
+  // Single +1 each — not +2/+3 from a multi-day holiday span (would land on Dec 7+).
+  assert.equal(nextHoliday.estimatedDeliveryDateIst, '2026-12-05');
+  assert.notEqual(nextHoliday.estimatedDeliveryDateIst, c.baseDeliveryYmd('2026-11-26', 9, holidays));
+});
+
+test('ten same-day orders share one independent delivery and dispatch date', () => {
   const c = loadCalendar();
   const placedAts = Array.from({ length: 10 }, (_, index) => new Date(`2026-11-18T0${index}:15:00+05:30`));
   const schedules = placedAts.map((placedAt) => c.computeConfirmationSchedule({
@@ -482,12 +496,13 @@ test('ten same-day orders share one continuous delivery and dispatch date', () =
     destinationState: 'Tamil Nadu',
     tamilNaduEstimate: '7 working days',
     destinationEstimate: '7 working days',
-    holidays: ['2026-11-25', '2026-11-26'],
+    holidays: [],
   }));
   assert.ok(schedules.every((schedule) => schedule.ok));
   assert.equal(new Set(schedules.map((schedule) => schedule.estimatedDeliveryDateIst)).size, 1);
   assert.equal(new Set(schedules.map((schedule) => schedule.expectedReadyDateIst)).size, 1);
-  assert.equal(schedules[0].estimatedDeliveryDateIst, '2026-11-30');
+  assert.equal(schedules[0].estimatedDeliveryDateIst, '2026-11-26');
+  assert.equal(schedules[0].expectedReadyDateIst, '2026-11-24');
 });
 
 test('checkout and browser bundles do not contain SMTP secrets', () => {

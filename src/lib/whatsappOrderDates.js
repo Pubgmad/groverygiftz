@@ -8,7 +8,7 @@ import {
 /**
  * Manual WhatsApp orders: Expected Delivery = selected dispatch + 2 eligible working days.
  * Dispatch date is Day 0 (not counted). Sundays and Admin holidays are skipped.
- * Does not apply website continuous-queue / holiday-+1 placement rules.
+ * Does not apply website Holiday +1 order-placement rules a second time.
  */
 export function expectedDeliveryFromDispatchYmd(dispatchYmd, holidays = []) {
   const ymd = String(dispatchYmd || '').trim();

@@ -1,9 +1,12 @@
 const TIME_ZONE = 'Asia/Kolkata';
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-/** Continuous-queue calendar. Epoch is the recurrence boundary (s(epoch)=base(epoch)), not a backlog reset. */
-export const CONFIRMATION_CALENDAR_VERSION = 'continuous-queue-v1';
-export const CONTINUOUS_QUEUE_EPOCH_IST = '2026-11-15';
+/**
+ * Authoritative website calendar: independent Holiday +1 working-day delivery.
+ * Each order is calculated only from its own placement date — no continuous queue,
+ * rolling slots, or cumulative backlog.
+ */
+export const CONFIRMATION_CALENDAR_VERSION = 'holiday-plus-one-v1';
 
 const pad2 = (value) => String(value).padStart(2, '0');
 
@@ -135,35 +138,16 @@ export function formatShortIstDate(ymd) {
   }).format(date);
 }
 
+/**
+ * Independent Holiday +1 delivery date.
+ * Order date is Day 0. Count eligible working days after it.
+ * If the order date itself is Sunday or an Admin holiday, add exactly one extra eligible working day (once).
+ */
 export function baseDeliveryYmd(orderDateYmd, estimateWorkingDays, holidays = []) {
   const days = Number(estimateWorkingDays);
   if (!parseYmd(orderDateYmd) || !Number.isInteger(days) || days < 1) return '';
   const adjusted = days + (isNonWorkingYmd(orderDateYmd, holidays) ? 1 : 0);
   return addWorkingDaysFromOrderDate(orderDateYmd, adjusted, holidays);
-}
-
-/**
- * Continuous queue: every calendar order-date (including empty days) takes the next
- * eligible working delivery slot from CONTINUOUS_QUEUE_EPOCH_IST forward.
- * Dates before the epoch use base delivery only.
- */
-export function continuousDeliveryYmd(orderDateYmd, estimateWorkingDays, holidays = [], epochYmd = CONTINUOUS_QUEUE_EPOCH_IST) {
-  if (!parseYmd(orderDateYmd) || !parseYmd(epochYmd)) return '';
-  if (orderDateYmd < epochYmd) {
-    return baseDeliveryYmd(orderDateYmd, estimateWorkingDays, holidays);
-  }
-
-  let delivery = baseDeliveryYmd(epochYmd, estimateWorkingDays, holidays);
-  if (!delivery) return '';
-  if (orderDateYmd === epochYmd) return delivery;
-
-  for (let current = addCalendarDaysYmd(epochYmd, 1); current && current <= orderDateYmd; current = addCalendarDaysYmd(current, 1)) {
-    const base = baseDeliveryYmd(current, estimateWorkingDays, holidays);
-    const nextSlot = addWorkingDaysFromOrderDate(delivery, 1, holidays);
-    if (!base || !nextSlot) return '';
-    delivery = base > nextSlot ? base : nextSlot;
-  }
-  return delivery;
 }
 
 function countWorkingDaysAfter(orderDateYmd, throughYmd, holidays = []) {
@@ -181,7 +165,6 @@ export function computeConfirmationSchedule({
   tamilNaduEstimate,
   destinationEstimate,
   holidays = [],
-  queueEpochIst = CONTINUOUS_QUEUE_EPOCH_IST,
 } = {}) {
   const placedDate = placedAt instanceof Date ? placedAt : new Date(placedAt);
   const orderDateIst = istYmd(placedDate);
@@ -200,8 +183,8 @@ export function computeConfirmationSchedule({
   // Raw Admin TN span must leave room for dispatch = delivery − 2 working days.
   if (tnDays < 3) return { ok: false, reason: 'tn_dispatch_offset_invalid' };
 
-  const tamilNaduDeliveryDateIst = continuousDeliveryYmd(orderDateIst, tnDays, holidays, queueEpochIst);
-  const estimatedDeliveryDateIst = continuousDeliveryYmd(orderDateIst, destDays, holidays, queueEpochIst);
+  const tamilNaduDeliveryDateIst = baseDeliveryYmd(orderDateIst, tnDays, holidays);
+  const estimatedDeliveryDateIst = baseDeliveryYmd(orderDateIst, destDays, holidays);
   if (!tamilNaduDeliveryDateIst || !estimatedDeliveryDateIst) {
     return { ok: false, reason: 'date_calculation_failed' };
   }
@@ -238,7 +221,6 @@ export function computeConfirmationSchedule({
   return {
     ok: true,
     calendarVersion: CONFIRMATION_CALENDAR_VERSION,
-    queueEpochIst,
     placedAt: placedDate,
     orderDateIst,
     destinationState: String(destinationState || '').trim(),
