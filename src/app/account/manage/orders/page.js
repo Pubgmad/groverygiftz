@@ -17,7 +17,7 @@ import OrderDesignSheetsPanel from '@/components/admin/OrderDesignSheetsPanel';
 import { MAX_SHIPPING_LABEL_ORDERS } from '@/lib/shippingLabelLayout';
 import { ORDER_SOURCE_LABELS, OPS_STATUS_LABELS, isDelayedOrder } from '@/lib/opsConstants';
 import { todayIstYmd, tomorrowIstYmd } from '@/lib/istTime';
-import { FiPlus, FiRefreshCw, FiX } from 'react-icons/fi';
+import { FiDownload, FiFile, FiPlus, FiRefreshCw, FiX } from 'react-icons/fi';
 import { customerImageDisplaySrc } from '@/lib/configuredImages';
 
 function AdminDateField({ label, value, onChange, title }) {
@@ -151,28 +151,75 @@ function DownloadButton({ href, filename, children, tone = 'primary' }) {
     ? 'border-accent-200 bg-accent-50 text-accent-700 hover:bg-accent-100'
     : 'border-primary-200 bg-primary-50 text-primary-700 hover:bg-primary-100';
   return (
-    <a href={href} download={filename} target="_blank" rel="noopener noreferrer" className={`inline-flex min-w-0 max-w-full w-full items-center justify-center rounded-lg border px-3 py-2 text-center text-xs font-bold whitespace-normal break-words transition sm:w-auto ${styles}`}>
+    <a href={href} download={filename} target="_blank" rel="noopener noreferrer" className={`inline-flex min-h-[40px] min-w-0 max-w-full shrink-0 items-center justify-center rounded-lg border px-3 py-2 text-center text-xs font-bold whitespace-normal break-words transition ${styles}`}>
       {children}
     </a>
   );
 }
 
-function CustomerPhotoThumb({ file, index, label }) {
-  const displayUrl = customerImageDisplaySrc(file);
+const shortFileLabel = (file, index, fallback = 'Photo') => {
+  const name = String(file?.name || '').trim();
+  const ext = getFileExtension(file);
+  if (!name) return `${fallback} ${String(index + 1).padStart(2, '0')}.${ext}`;
+  if (name.length <= 28) return name;
+  const base = name.replace(/\.[^.]+$/, '');
+  const safeBase = base.length > 22 ? `${base.slice(0, 16)}…${base.slice(-4)}` : base;
+  return `${safeBase}.${ext}`;
+};
+
+/** Compact original-file download row — no image thumbnails / no image preload. */
+function CustomerPhotoFileRow({ file, index, label, prefix = 'original-upload' }) {
   const downloadHref = originalDownloadHref(file);
-  if (!displayUrl && !downloadHref) return null;
+  if (!downloadHref && !file?.url) return null;
+  const href = downloadHref || file.url;
+  const downloadName = buildDownloadName(prefix, file?.name || label || 'custom-file', index, file);
+  const title = String(file?.name || downloadName);
   return (
-    <span className="inline-flex min-w-0 max-w-[9rem] flex-col gap-1">
-      {displayUrl ? (
-        <a href={downloadHref || displayUrl} target="_blank" rel="noopener noreferrer" className="relative block aspect-square overflow-hidden rounded-lg border bg-white">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={displayUrl} alt={file?.name || `${label || 'Photo'} ${index + 1}`} className="h-full w-full object-cover" />
-        </a>
-      ) : null}
-      <DownloadButton href={downloadHref} filename={buildDownloadName('original-upload', file?.name || label || 'custom-file', index, file)}>
-        Download original {index + 1}{file?.name ? ` (${file.name})` : ''}
-      </DownloadButton>
-    </span>
+    <li className="flex min-w-0 items-center gap-2 rounded-lg border bg-white px-2.5 py-2">
+      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary-50 text-primary-700" aria-hidden="true">
+        <FiFile size={16} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-xs font-semibold text-gray-900" title={title}>{shortFileLabel(file, index, label || 'Photo')}</p>
+        <p className="truncate text-[10px] text-gray-500">
+          {label ? `${label} · ` : ''}Photo {String(index + 1).padStart(2, '0')}{fileSizeLabel(file)}
+        </p>
+      </div>
+      <a
+        href={href}
+        download={downloadName}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-xs font-bold text-primary-700"
+        title={`Download ${title}`}
+      >
+        <FiDownload size={14} />
+        Download
+      </a>
+    </li>
+  );
+}
+
+function CustomerPhotoFileList({ files, heading, label, prefix = 'original-upload' }) {
+  const uploaded = (Array.isArray(files) ? files : []).filter((file) => isUploadedFile(file));
+  if (!uploaded.length) return null;
+  return (
+    <div className="mt-1 min-w-0 max-w-full space-y-1.5">
+      <p className="text-[11px] font-semibold text-gray-600">
+        {heading || 'Customer Photos'} — {uploaded.length} file{uploaded.length === 1 ? '' : 's'}
+      </p>
+      <ul className="min-w-0 space-y-1.5">
+        {uploaded.map((file, idx) => (
+          <CustomerPhotoFileRow
+            key={file.url || file.originalUrl || file.displayUrl || `${label || 'photo'}-${idx}`}
+            file={file}
+            index={idx}
+            label={label}
+            prefix={prefix}
+          />
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -180,13 +227,7 @@ function CustomValue({ value }) {
   if (Array.isArray(value)) {
     const uploaded = value.filter((file) => isUploadedFile(file));
     if (uploaded.length > 0) {
-      return (
-        <span className="flex min-w-0 max-w-full flex-wrap gap-2 break-words">
-          {uploaded.map((file, idx) => (
-            <CustomerPhotoThumb key={file.url || file.displayUrl || idx} file={file} index={idx} />
-          ))}
-        </span>
-      );
+      return <CustomerPhotoFileList files={uploaded} heading="Customer Photos" />;
     }
     return (
       <span className="flex min-w-0 max-w-full flex-col gap-2 break-words sm:flex-row sm:flex-wrap">
@@ -195,7 +236,7 @@ function CustomValue({ value }) {
     );
   }
   if (isUploadedFile(value)) {
-    return <CustomerPhotoThumb file={value} index={0} />;
+    return <CustomerPhotoFileList files={[value]} heading="Customer Photos" />;
   }
   if (value && typeof value === 'object') {
     return (
@@ -221,20 +262,9 @@ function CollageUploadDetails({ groups }) {
         <div key={group.label} className="min-w-0 max-w-full overflow-hidden rounded-lg border bg-gray-50 p-2">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <p className="min-w-0 text-xs font-bold text-gray-900 break-words">{group.label}</p>
-            <span className="max-w-full rounded-full bg-primary-50 px-2 py-0.5 text-[11px] font-bold text-primary-700 whitespace-normal break-words">{group.images.length} image{group.images.length === 1 ? '' : 's'} | allowed {group.minImages || 0}-{group.maxImages || group.images.length}</span>
+            <span className="max-w-full rounded-full bg-primary-50 px-2 py-0.5 text-[11px] font-bold text-primary-700 whitespace-normal break-words">{group.images.length} file{group.images.length === 1 ? '' : 's'} | allowed {group.minImages || 0}-{group.maxImages || group.images.length}</span>
           </div>
-          <div className="grid min-w-0 max-w-full grid-cols-3 gap-2 sm:grid-cols-5">
-            {group.images.map((image, index) => (
-              <div key={image.url || index} className="min-w-0 space-y-1">
-                <a href={originalDownloadHref(image) || customerImageDisplaySrc(image) || image.displayUrl || image.url} target="_blank" rel="noopener noreferrer" className="relative block aspect-square overflow-hidden rounded-lg border bg-white">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={customerImageDisplaySrc(image) || image.displayUrl || image.url} alt={`${group.label} ${index + 1}`} className="h-full w-full object-cover" />
-                  <span className="absolute left-1 top-1 rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] font-bold text-white">{index + 1}</span>
-                </a>
-                <DownloadButton href={originalDownloadHref(image)} filename={buildDownloadName('collage-original', group.label, index, image)}>Original {index + 1}{fileSizeLabel(image)}</DownloadButton>
-              </div>
-            ))}
-          </div>
+          <CustomerPhotoFileList files={group.images} heading={`${group.label} originals`} label={group.label} prefix="collage-original" />
         </div>
       ))}
     </div>
@@ -253,20 +283,30 @@ function PreviewDetails({ preview }) {
             || (entry.finalPreviewImage?.url && !String(entry.finalPreviewImage.url).startsWith('blob:') ? entry.finalPreviewImage.url : '')
             || (entry.finalPreviewDataUrl && !String(entry.finalPreviewDataUrl).startsWith('blob:') && !String(entry.finalPreviewDataUrl).startsWith('data:') ? entry.finalPreviewDataUrl : '');
           return (
-            <div key={`${entry.areaLabel || 'area'}-${index}`} className="min-w-0 max-w-full overflow-hidden rounded-md border border-primary-100 bg-white p-2 space-y-3">
+            <div key={`${entry.areaLabel || 'area'}-${index}`} className="min-w-0 max-w-full overflow-hidden rounded-md border border-primary-100 bg-white p-2 space-y-2">
               <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
                 <p className="min-w-0 font-semibold text-gray-900 break-words">{entry.areaLabel || `Photo ${index + 1}`}</p>
                 <p className="text-[11px] font-semibold text-gray-500 break-words">Frame: {entry.width || '-'} x {entry.height || '-'} {entry.unit || 'inch'}</p>
               </div>
-              {finalPreviewUrl && (
-                <a href={finalPreviewUrl} target="_blank" rel="noopener noreferrer" className="block max-w-full overflow-hidden rounded-lg border bg-white">
-                  <img src={finalPreviewUrl} alt={`${entry.areaLabel || 'Preview'} final`} className="max-h-72 w-full max-w-full object-contain" />
-                </a>
-              )}
-              <div className="grid min-w-0 max-w-full gap-2 sm:grid-cols-2">
-                <DownloadButton href={originalDownloadHref(entry.uploadedFile)} filename={buildDownloadName('original-upload', entry.areaLabel, index, entry.uploadedFile)}>Download original image{fileSizeLabel(entry.uploadedFile)}</DownloadButton>
-                <DownloadButton href={finalPreviewUrl} filename={buildDownloadName('customized-preview', entry.areaLabel, index, entry.finalPreviewImage || { url: finalPreviewUrl, type: 'image/jpeg' })} tone="accent">Download final preview</DownloadButton>
-              </div>
+              <ul className="min-w-0 space-y-1.5">
+                {isUploadedFile(entry.uploadedFile) ? (
+                  <CustomerPhotoFileRow file={entry.uploadedFile} index={index} label={entry.areaLabel || 'Original'} prefix="original-upload" />
+                ) : null}
+                {finalPreviewUrl ? (
+                  <li className="flex min-w-0 items-center gap-2 rounded-lg border bg-white px-2.5 py-2">
+                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-accent-50 text-accent-700" aria-hidden="true">
+                      <FiFile size={16} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-semibold text-gray-900">Final preview {String(index + 1).padStart(2, '0')}</p>
+                      <p className="truncate text-[10px] text-gray-500">{entry.areaLabel || 'Customized preview'}</p>
+                    </div>
+                    <DownloadButton href={finalPreviewUrl} filename={buildDownloadName('customized-preview', entry.areaLabel, index, entry.finalPreviewImage || { url: finalPreviewUrl, type: 'image/jpeg' })} tone="accent">
+                      <span className="inline-flex items-center gap-1"><FiDownload size={14} /> Download</span>
+                    </DownloadButton>
+                  </li>
+                ) : null}
+              </ul>
               {entry.instructions && <p><span className="font-medium">Instructions:</span> {entry.instructions}</p>}
               {entry.adjustments && (<p><span className="font-medium">Saved alignment:</span> zoom {entry.adjustments.zoom}, x {entry.adjustments.x}, y {entry.adjustments.y}, direction {entry.adjustments.orientation || 'auto'}</p>)}
             </div>
@@ -276,13 +316,16 @@ function PreviewDetails({ preview }) {
     );
   }
   if (preview?.uploadedFile?.url) {
+    const legacyPreviewUrl = preview.finalPreviewImage?.url || preview.finalPreviewDataUrl || '';
     return (
-      <div className="min-w-0 max-w-full overflow-hidden rounded-md bg-primary-50 border border-primary-100 p-2 space-y-1 text-xs text-gray-700 break-words">
+      <div className="min-w-0 max-w-full overflow-hidden rounded-md bg-primary-50 border border-primary-100 p-2 space-y-2 text-xs text-gray-700 break-words">
         <p className="font-semibold text-primary-800">Saved preview / crop instructions</p>
-        <div className="grid min-w-0 max-w-full gap-2 sm:grid-cols-2">
-          <DownloadButton href={originalDownloadHref(preview.uploadedFile)} filename={buildDownloadName('original-upload', preview.sourceField || 'preview', 0, preview.uploadedFile)}>Download original image{fileSizeLabel(preview.uploadedFile)}</DownloadButton>
-          <DownloadButton href={preview.finalPreviewImage?.url || preview.finalPreviewDataUrl || preview.uploadedFile.url} filename={buildDownloadName('customized-preview', preview.sourceField || 'preview', 0, preview.finalPreviewImage || preview.uploadedFile)} tone="accent">Download final preview</DownloadButton>
-        </div>
+        <CustomerPhotoFileList files={[preview.uploadedFile]} heading="Original upload" label={preview.sourceField || 'preview'} />
+        {legacyPreviewUrl && !String(legacyPreviewUrl).startsWith('blob:') && !String(legacyPreviewUrl).startsWith('data:') ? (
+          <DownloadButton href={legacyPreviewUrl} filename={buildDownloadName('customized-preview', preview.sourceField || 'preview', 0, preview.finalPreviewImage || preview.uploadedFile)} tone="accent">
+            <span className="inline-flex items-center gap-1"><FiDownload size={14} /> Download final preview</span>
+          </DownloadButton>
+        ) : null}
         <p><span className="font-medium">Source field:</span> {preview.sourceField || '-'}</p>
         <p><span className="font-medium">Frame:</span> {preview.previewTitle || '-'}</p>
         <p><span className="font-medium">Ratio:</span> {preview.aspectRatio || '-'}</p>

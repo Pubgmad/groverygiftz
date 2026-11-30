@@ -61,18 +61,21 @@ export default function OrderDesignSheetsPanel({ order, writable, onUpdated }) {
   };
 
   return (
-    <div className="min-w-0 rounded-lg border border-primary-100 bg-primary-50/40 p-3 space-y-3">
-      <div>
-        <h3 className="font-semibold text-primary-900">Printing sheets & design preview</h3>
-        <p className="text-xs text-gray-600">
+    <details className="min-w-0 rounded-lg border border-primary-100 bg-primary-50/40 p-3 space-y-3 open:shadow-sm">
+      <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+        <span className="inline-flex w-full items-center justify-between gap-2">
+          <span className="font-semibold text-primary-900">Printing sheets &amp; design preview</span>
+          <span className="text-[11px] font-medium text-gray-500">Tap to expand</span>
+        </span>
+        <p className="mt-1 text-xs text-gray-600">
           Preview required: {order?.previewRequired === false ? 'No' : 'Yes'} ·{' '}
           {DESIGN_APPROVAL_LABELS[order?.designApprovalStatus] || 'Not Uploaded'}
           {order?.currentDesignVersion ? ` · latest v${order.currentDesignVersion}` : ''}
         </p>
-        <p className="text-[11px] text-gray-500 mt-1">
-          Upload one or more 12×18 sheets (or other layouts) separately. Replacing a sheet invalidates that sheet’s approval only.
-        </p>
-      </div>
+      </summary>
+      <p className="text-[11px] text-gray-500 mt-2">
+        Upload one or more 12×18 sheets (or other layouts) separately. Replacing a sheet invalidates that sheet’s approval only.
+      </p>
 
       {order?.designChangeRequest ? (
         <p className="text-xs text-amber-800 whitespace-pre-wrap rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5">
@@ -179,6 +182,6 @@ export default function OrderDesignSheetsPanel({ order, writable, onUpdated }) {
           <p className="text-[11px] text-gray-500">Opening WhatsApp does not confirm the message was delivered.</p>
         </div>
       ) : null}
-    </div>
+    </details>
   );
 }

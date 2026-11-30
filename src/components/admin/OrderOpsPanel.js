@@ -743,15 +743,20 @@ export default function OrderOpsPanel({ order, writable, onUpdated }) {
         )}
       </div>
 
-      <div className="rounded-xl border bg-white p-3 space-y-2">
-        <h3 className="font-semibold text-gray-900">Revisions</h3>
-        <p className="text-xs text-gray-600">
+      <details className="rounded-xl border bg-white p-3 space-y-2 open:shadow-sm">
+        <summary className="cursor-pointer list-none font-semibold text-gray-900 [&::-webkit-details-marker]:hidden">
+          <span className="inline-flex w-full items-center justify-between gap-2">
+            <span>Revisions</span>
+            <span className="text-[11px] font-medium text-gray-500">Tap to expand</span>
+          </span>
+        </summary>
+        <p className="mt-2 text-xs text-gray-600">
           Policy: one free revision per order. Free used: <strong>{freeRevisionUsed ? 'Yes' : 'No'}</strong> · Requests: <strong>{revisionCount}</strong>
           {Number(order.revisionCharges) > 0 ? ` · Charges: ${formatPrice(order.revisionCharges)}` : ''}
           {order.revisionPaymentVerified ? ' · Charge verified' : ''}
         </p>
         {writable && freeRevisionUsed ? (
-          <div className="flex gap-2">
+          <div className="mt-2 flex gap-2">
             <input
               type="number"
               min="0"
@@ -771,11 +776,16 @@ export default function OrderOpsPanel({ order, writable, onUpdated }) {
             </button>
           </div>
         ) : null}
-      </div>
+      </details>
 
-      <div className="rounded-xl border bg-white p-3 space-y-2">
-        <h3 className="font-semibold text-gray-900">Courier &amp; Dispatch Details</h3>
-        <p className="text-[11px] text-gray-500">
+      <details className="rounded-xl border bg-white p-3 space-y-2 open:shadow-sm">
+        <summary className="cursor-pointer list-none font-semibold text-gray-900 [&::-webkit-details-marker]:hidden">
+          <span className="inline-flex w-full items-center justify-between gap-2">
+            <span>Courier &amp; Dispatch Details</span>
+            <span className="text-[11px] font-medium text-gray-500">Tap to expand</span>
+          </span>
+        </summary>
+        <p className="mt-2 text-[11px] text-gray-500">
           Use ST Couriers for this workflow. Expected dispatch is set above; actual dispatch is recorded per parcel at handover.
           {order?.orderSource === 'website'
             ? ' Website customer tracking uses the ST Couriers Tracking ID field on the order.'
@@ -898,9 +908,9 @@ export default function OrderOpsPanel({ order, writable, onUpdated }) {
             </ul>
           </div>
         ) : (
-          <p className="text-xs text-gray-500">No parcels recorded on this order yet.</p>
+          <p className="mt-2 text-xs text-gray-500">No parcels recorded on this order yet.</p>
         )}
-      </div>
+      </details>
 
       {/* Production videos are shared via the Production WhatsApp Group — no order-level upload needed.
           Historical videos (if any) remain viewable below for backward compatibility. */}
@@ -920,46 +930,20 @@ export default function OrderOpsPanel({ order, writable, onUpdated }) {
         </div>
       ) : null}
 
-      <div className="rounded-xl border bg-white p-3 space-y-2">
-        <h3 className="font-semibold text-gray-900">Customer photos by product / size</h3>
-        <p className="text-[11px] text-gray-500">
+      <details className="rounded-xl border bg-white p-3 space-y-2 open:shadow-sm">
+        <summary className="cursor-pointer list-none font-semibold text-gray-900 [&::-webkit-details-marker]:hidden">
+          <span className="inline-flex w-full items-center justify-between gap-2">
+            <span>Photo replacements</span>
+            <span className="text-[11px] font-medium text-gray-500">Tap to expand</span>
+          </span>
+        </summary>
+        <p className="mt-2 text-[11px] text-gray-500">
           {printingLocked
             ? 'Printing has started — photo changes are blocked.'
-            : 'Add or replace photos per line item before printing starts. Originals are kept in history.'}
+            : 'Add or replace photos per line item before printing starts. Customer originals stay as downloadable files under Items → Customization. Originals are kept in history.'}
         </p>
-        {items.map((item, idx) => {
-          const photos = assetListFromItem(item);
-          return (
-            <div key={idx} className="rounded-lg border bg-gray-50 p-2 text-xs">
-              <p className="font-semibold text-gray-900">
-                Item {idx + 1}: {[item.title, item.variant].filter(Boolean).join(' · ') || 'Product'}
-              </p>
-              {photos.length ? (
-                <ul className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">
-                  {photos.map((photo) => (
-                    <li key={photo.fieldPath} className="min-w-0 space-y-1">
-                      <a
-                        href={photo.downloadUrl || photo.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="relative block aspect-square overflow-hidden rounded-md border bg-white"
-                        title={photo.label}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={photo.url} alt={photo.label} className="h-full w-full object-cover" />
-                      </a>
-                      <p className="truncate text-[10px] font-semibold text-gray-700">{photo.label}</p>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="mt-1 text-gray-500">No customer photos yet.</p>
-              )}
-            </div>
-          );
-        })}
         {writable && !printingLocked ? (
-          <div className="space-y-2 border-t pt-2">
+          <div className="mt-2 space-y-2 border-t pt-2">
             <p className="text-xs font-bold text-gray-800">Queue photo replacements (multiple allowed)</p>
             <label className="block text-xs font-semibold">
               Product / size line
@@ -1122,39 +1106,43 @@ export default function OrderOpsPanel({ order, writable, onUpdated }) {
             ) : null}
           </div>
         ) : null}
-      </div>
-
-      {Array.isArray(order.photoHistory) && order.photoHistory.length > 0 ? (
-        <div className="rounded-xl border bg-white p-3 space-y-2">
-          <h3 className="font-semibold text-gray-900">Photo version history</h3>
-          <ul className="max-h-40 space-y-1 overflow-y-auto text-xs text-gray-600">
-            {order.photoHistory.slice().reverse().map((row, idx) => (
-              <li key={row._id || idx} className="rounded border bg-gray-50 px-2 py-1">
-                {row.slotKey || 'photo'}
-                {row.itemIndex != null ? ` · item ${Number(row.itemIndex) + 1}` : ''}
-                {row.originalSize || row.newSize
-                  ? ` · size ${row.originalSize || '—'} → ${row.newSize || row.originalSize || '—'}`
-                  : ''}
-                {row.reason ? ` · ${row.reason}` : ''}
-                {row.replacedByName ? ` · by ${row.replacedByName}` : ''}
-                {' · '}
-                {row.replacedAt ? new Date(row.replacedAt).toLocaleString('en-IN') : ''}
-                {row.previousPath ? (
-                  <a className="ml-2 underline text-primary-700" href={row.previousPath.startsWith('/') ? row.previousPath : `/media/${row.previousPath}`} target="_blank" rel="noopener noreferrer">previous</a>
-                ) : null}
-                {row.newPath ? (
-                  <a className="ml-2 underline text-primary-700" href={`/media/${row.newPath}`} target="_blank" rel="noopener noreferrer">new</a>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+        {Array.isArray(order.photoHistory) && order.photoHistory.length > 0 ? (
+          <div className="mt-2 space-y-2 border-t pt-2">
+            <h4 className="text-xs font-semibold text-gray-900">Photo version history</h4>
+            <ul className="max-h-40 space-y-1 overflow-y-auto text-xs text-gray-600">
+              {order.photoHistory.slice().reverse().map((row, idx) => (
+                <li key={row._id || idx} className="rounded border bg-gray-50 px-2 py-1">
+                  {row.slotKey || 'photo'}
+                  {row.itemIndex != null ? ` · item ${Number(row.itemIndex) + 1}` : ''}
+                  {row.originalSize || row.newSize
+                    ? ` · size ${row.originalSize || '—'} → ${row.newSize || row.originalSize || '—'}`
+                    : ''}
+                  {row.reason ? ` · ${row.reason}` : ''}
+                  {row.replacedByName ? ` · by ${row.replacedByName}` : ''}
+                  {' · '}
+                  {row.replacedAt ? new Date(row.replacedAt).toLocaleString('en-IN') : ''}
+                  {row.previousPath ? (
+                    <a className="ml-2 underline text-primary-700" href={row.previousPath.startsWith('/') ? row.previousPath : `/media/${row.previousPath}`} target="_blank" rel="noopener noreferrer">previous</a>
+                  ) : null}
+                  {row.newPath ? (
+                    <a className="ml-2 underline text-primary-700" href={`/media/${row.newPath}`} target="_blank" rel="noopener noreferrer">new</a>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </details>
 
       {Array.isArray(order.timeline) && order.timeline.length > 0 ? (
-        <div className="rounded-xl border bg-gray-50 p-3">
-          <h3 className="mb-2 font-semibold text-gray-900">Order timeline</h3>
-          <ul className="max-h-48 space-y-1 overflow-y-auto text-xs text-gray-600">
+        <details className="rounded-xl border bg-gray-50 p-3 open:shadow-sm">
+          <summary className="mb-0 cursor-pointer list-none font-semibold text-gray-900 [&::-webkit-details-marker]:hidden">
+            <span className="inline-flex w-full items-center justify-between gap-2">
+              <span>Order timeline</span>
+              <span className="text-[11px] font-medium text-gray-500">Tap to expand</span>
+            </span>
+          </summary>
+          <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto text-xs text-gray-600">
             {order.timeline.slice().reverse().slice(0, 30).map((ev, idx) => (
               <li key={ev._id || idx} className="rounded border bg-white px-2 py-1">
                 <span className="font-semibold">{ev.type}</span>
@@ -1164,7 +1152,7 @@ export default function OrderOpsPanel({ order, writable, onUpdated }) {
               </li>
             ))}
           </ul>
-        </div>
+        </details>
       ) : null}
     </div>
   );

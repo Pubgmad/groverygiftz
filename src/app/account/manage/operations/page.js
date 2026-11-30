@@ -326,7 +326,7 @@ export default function OperationsPage() {
         <div className="rounded-xl border bg-white p-4 space-y-3">
           <h2 className="font-bold">Dispatch overview (read + optional batch tools)</h2>
           <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
-            Primary courier / parcel entry is on each <strong>Order Details → Courier &amp; Dispatch</strong> page.
+            Primary courier / parcel entry is on each <strong>Order Details → Courier &amp; Dispatch</strong> section (expand when needed).
             Prefer recording handover, tracking, weight, and charges there so history stays on the Order ID.
             This Operations section remains available as an overview / batch helper and does not replace Order Details.
           </p>
