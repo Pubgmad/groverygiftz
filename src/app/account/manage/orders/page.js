@@ -157,47 +157,74 @@ const buildDownloadName = (prefix, label, index, file) => {
   return `${prefix}-${safeLabel}-${index + 1}.${getFileExtension(file)}`;
 };
 
-const sanitizeFilenamePart = (value, fallback = 'item') => {
+const sanitizeFilenamePart = (value, fallback = 'file') => {
   const cleaned = String(value || '')
     .normalize('NFKD')
-    .replace(/[^\w.\-]+/g, '_')
-    .replace(/_+/g, '_')
-    .replace(/^_|_$/g, '')
-    .slice(0, 48);
+    .replace(/[^\w.\-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 80);
   return cleaned || fallback;
 };
 
-const sizeLabelFromVariant = (variant = '') => {
-  const match = String(variant || '').match(/(\d+)\s*[x×*]\s*(\d+)/i);
-  return match ? `${match[1]}x${match[2]}` : '';
+/** Parse W×H from variant text without inventing sizes. */
+const frameDimsFromVariant = (variant = '') => {
+  const match = String(variant || '').match(/(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)/i);
+  if (!match) return null;
+  return { width: match[1], height: match[2] };
 };
 
-const sizeLabelFromPreviewEntry = (entry = {}, variant = '') => {
-  const width = entry?.width;
-  const height = entry?.height;
-  if (width != null && height != null && String(width).trim() !== '' && String(height).trim() !== '') {
-    return `${width}x${height}`;
+/**
+ * Prefer saved oriented frame dims (entry.width/height), then configured dims, then variant label.
+ * Do not invent sizes; do not swap orientation.
+ */
+const frameDimsFromPreviewEntry = (entry = {}, variant = '') => {
+  const asDim = (value) => {
+    if (value == null || value === '') return '';
+    const n = Number(value);
+    if (Number.isFinite(n) && n > 0) {
+      return Number.isInteger(n) ? String(n) : String(n);
+    }
+    const raw = String(value).trim();
+    return /^\d+(?:\.\d+)?$/.test(raw) ? raw : '';
+  };
+  const width = asDim(entry?.width);
+  const height = asDim(entry?.height);
+  if (width && height) return { width, height };
+  const configuredWidth = asDim(entry?.configuredWidth);
+  const configuredHeight = asDim(entry?.configuredHeight);
+  if (configuredWidth && configuredHeight) return { width: configuredWidth, height: configuredHeight };
+  return frameDimsFromVariant(variant);
+};
+
+/** Image/unit number for matched original+preview pairs (Photo N label, else 1-based index). */
+const imageNumberFromPreviewEntry = (entry = {}, index = 0) => {
+  const label = String(entry?.areaLabel || entry?.sourceField || '');
+  const photoMatch = label.match(/\b(?:photo|image|unit|slot)\s*#?\s*(\d+)\b/i);
+  if (photoMatch) return Math.max(1, Number(photoMatch[1]) || 1);
+  const trailing = label.match(/(\d+)\s*$/);
+  if (trailing && !/\d+\s*[x×*]\s*\d+/i.test(label)) return Math.max(1, Number(trailing[1]) || 1);
+  return Math.max(1, Number(index) + 1);
+};
+
+/**
+ * Download-only filename (does not rename storage):
+ * original-upload-{w}-{h}-inch-{n}.{ext}
+ * customized-preview-{w}-{h}-inch-{n}.{ext}
+ */
+const buildFrameDownloadFilename = ({ kind, width, height, imageNumber, file }) => {
+  const prefix = kind === 'Preview' ? 'customized-preview' : 'original-upload';
+  const n = Math.max(1, Number(imageNumber) || 1);
+  const ext = getFileExtension(file);
+  const w = width != null && String(width).trim() !== '' ? String(width).trim() : '';
+  const h = height != null && String(height).trim() !== '' ? String(height).trim() : '';
+  if (w && h) {
+    return sanitizeFilenamePart(`${prefix}-${w}-${h}-inch-${n}`, `${prefix}-${n}`) + `.${ext}`;
   }
-  return sizeLabelFromVariant(variant);
-};
-
-/** Order-wise download filename: OrderID_Product_Size_Unit_Original|Preview.ext */
-const buildOrderAssetFilename = ({
-  orderNumber,
-  productTitle,
-  size,
-  unitIndex,
-  kind,
-  file,
-}) => {
-  const parts = [
-    sanitizeFilenamePart(orderNumber, 'Order'),
-    sanitizeFilenamePart(productTitle, 'Product'),
-  ];
-  if (size) parts.push(sanitizeFilenamePart(size, 'Size'));
-  parts.push(String(Math.max(1, Number(unitIndex) || 1)).padStart(2, '0'));
-  parts.push(kind === 'Original' ? 'Original' : 'Preview');
-  return `${parts.join('_')}.${getFileExtension(file)}`;
+  const existing = String(file?.name || '').trim();
+  if (existing && existing.includes('.')) return sanitizeFilenamePart(existing.replace(/\.[^.]+$/, ''), prefix) + `.${ext}`;
+  if (existing) return `${sanitizeFilenamePart(existing, prefix)}.${ext}`;
+  return `${prefix}-${n}.${ext}`;
 };
 
 function DownloadButton({ href, filename, children, tone = 'primary', fullWidth = false }) {
@@ -421,7 +448,7 @@ function SavedPreviewCard({
   );
 }
 
-function PreviewDetails({ preview, productTitle = '', variant = '', orderNumber = '' }) {
+function PreviewDetails({ preview, productTitle = '', variant = '' }) {
   const previews = Array.isArray(preview?.previews) ? preview.previews : [];
   if (previews.length > 0) {
     return (
@@ -432,22 +459,20 @@ function PreviewDetails({ preview, productTitle = '', variant = '', orderNumber 
           const finalPreviewUrl = resolveSavedFinalPreviewSrc(entry);
           // Stable per-entry association from the saved preview record — not positional guessing across items.
           const originalFile = isUploadedFile(entry.uploadedFile) ? entry.uploadedFile : null;
-          const size = sizeLabelFromPreviewEntry(entry, variant);
-          const unitIndex = index + 1;
-          const originalFilename = buildOrderAssetFilename({
-            orderNumber,
-            productTitle,
-            size,
-            unitIndex,
+          const dims = frameDimsFromPreviewEntry(entry, variant);
+          const imageNumber = imageNumberFromPreviewEntry(entry, index);
+          const originalFilename = buildFrameDownloadFilename({
             kind: 'Original',
+            width: dims?.width,
+            height: dims?.height,
+            imageNumber,
             file: originalFile || { name: 'original.jpg' },
           });
-          const previewFilename = buildOrderAssetFilename({
-            orderNumber,
-            productTitle,
-            size,
-            unitIndex,
+          const previewFilename = buildFrameDownloadFilename({
             kind: 'Preview',
+            width: dims?.width,
+            height: dims?.height,
+            imageNumber,
             file: entry.finalPreviewImage || { url: finalPreviewUrl, type: 'image/jpeg', name: 'preview.jpg' },
           });
           const originalHref = originalFile ? originalDownloadHref(originalFile, originalFilename) : '';
@@ -455,10 +480,10 @@ function PreviewDetails({ preview, productTitle = '', variant = '', orderNumber 
             <SavedPreviewCard
               key={`${entry.areaLabel || 'area'}-${index}`}
               previewSrc={finalPreviewUrl}
-              label={entry.areaLabel || `Unit ${unitIndex}`}
+              label={entry.areaLabel || `Unit ${imageNumber}`}
               productTitle={productTitle}
               variant={variant}
-              frameLabel={`Frame: ${entry.width || '-'} x ${entry.height || '-'} ${entry.unit || 'inch'}`}
+              frameLabel={`Frame: ${entry.width || dims?.width || '-'} x ${entry.height || dims?.height || '-'} ${entry.unit || 'inch'}`}
               originalHref={originalHref}
               originalFilename={originalFilename}
               previewFilename={previewFilename}
@@ -478,21 +503,20 @@ function PreviewDetails({ preview, productTitle = '', variant = '', orderNumber 
   const legacyOriginal = isUploadedFile(preview?.uploadedFile) ? preview.uploadedFile : null;
   // Legacy single-preview records: show preview image when saved; never substitute the original upload as the preview.
   if (legacyPreviewUrl || legacyOriginal || preview?.previewTitle || preview?.aspectRatio) {
-    const size = sizeLabelFromVariant(variant) || sizeLabelFromPreviewEntry(preview, variant);
-    const originalFilename = buildOrderAssetFilename({
-      orderNumber,
-      productTitle,
-      size,
-      unitIndex: 1,
+    const dims = frameDimsFromPreviewEntry(preview, variant) || frameDimsFromVariant(variant);
+    const imageNumber = imageNumberFromPreviewEntry(preview, 0);
+    const originalFilename = buildFrameDownloadFilename({
       kind: 'Original',
+      width: dims?.width,
+      height: dims?.height,
+      imageNumber,
       file: legacyOriginal || { name: 'original.jpg' },
     });
-    const previewFilename = buildOrderAssetFilename({
-      orderNumber,
-      productTitle,
-      size,
-      unitIndex: 1,
+    const previewFilename = buildFrameDownloadFilename({
       kind: 'Preview',
+      width: dims?.width,
+      height: dims?.height,
+      imageNumber,
       file: preview.finalPreviewImage || { url: legacyPreviewUrl, type: 'image/jpeg', name: 'preview.jpg' },
     });
     const legacyOriginalHref = legacyOriginal ? originalDownloadHref(legacyOriginal, originalFilename) : '';
@@ -1196,7 +1220,6 @@ export default function AdminOrdersPage() {
                           preview={item.customizationPreview}
                           productTitle={item.title}
                           variant={item.variant}
-                          orderNumber={selected.orderNumber}
                         />
                       )}
                     </div>

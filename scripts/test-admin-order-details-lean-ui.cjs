@@ -41,7 +41,7 @@ assert.match(previewBlock, /object-contain/);
 assert.match(previewBlock, /loading="lazy"/);
 assert.match(previewBlock, /Download Original/);
 assert.match(previewBlock, /Download Preview/);
-assert.match(previewBlock, /buildOrderAssetFilename/);
+assert.match(previewBlock, /buildFrameDownloadFilename/);
 assert.match(previewBlock, /originalDownloadHref\(originalFile,\s*originalFilename\)|originalDownloadHref\(legacyOriginal,\s*originalFilename\)/);
 assert.match(previewBlock, /fullWidth/);
 assert.match(previewBlock, /grid-cols-1 gap-2 sm:grid-cols-2/);
@@ -50,10 +50,13 @@ assert.match(ordersPage, /withDownloadName/);
 assert.doesNotMatch(previewBlock, /src=\{original/);
 assert.doesNotMatch(ordersPage, /function CustomerPhotoThumb/);
 
-// Dynamic filename helper uses order/product/size/unit/kind parts.
-assert.match(ordersPage, /buildOrderAssetFilename/);
-assert.match(ordersPage, /kind === 'Original' \? 'Original' : 'Preview'/);
-assert.match(ordersPage, /sizeLabelFromPreviewEntry/);
+// Download filenames follow original-upload / customized-preview + WxH inch + image number.
+assert.match(ordersPage, /buildFrameDownloadFilename/);
+assert.match(ordersPage, /customized-preview/);
+assert.match(ordersPage, /original-upload-\$\{w\}-\$\{h\}-inch-\$\{n\}|`\$\{prefix\}-\$\{w\}-\$\{h\}-inch-\$\{n\}`/);
+assert.match(ordersPage, /frameDimsFromPreviewEntry/);
+assert.match(ordersPage, /imageNumberFromPreviewEntry/);
+assert.doesNotMatch(ordersPage, /buildOrderAssetFilename/);
 
 assert.doesNotMatch(opsPanel, /Customer photos by product \/ size/);
 assert.match(opsPanel, /Photo replacements/);
