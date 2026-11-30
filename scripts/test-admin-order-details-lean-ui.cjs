@@ -14,13 +14,17 @@ assert.match(ordersPage, /function CustomerPhotoFileRow/);
 assert.match(ordersPage, /originalDownloadHref/);
 assert.doesNotMatch(ordersPage, /function CustomerPhotoThumb/);
 assert.doesNotMatch(ordersPage, /Download original \{/);
-assert.match(ordersPage, /Customer Photos/);
+assert.match(ordersPage, /Customer Files \(Originals\)/);
 assert.match(ordersPage, /FiDownload/);
 assert.match(ordersPage, /FiFile/);
+assert.match(ordersPage, /Saved Customization Preview/);
+assert.match(ordersPage, /resolveSavedFinalPreviewSrc/);
+assert.match(ordersPage, /No saved preview/);
+assert.match(ordersPage, /loading="lazy"/);
 
 // Collage and customization must not mount image thumbnails for customer originals.
 const collageStart = ordersPage.indexOf('function CollageUploadDetails');
-const collage = ordersPage.slice(collageStart, ordersPage.indexOf('function PreviewDetails'));
+const collage = ordersPage.slice(collageStart, ordersPage.indexOf('function resolveSavedFinalPreviewSrc'));
 assert.doesNotMatch(collage, /<img /);
 assert.match(collage, /CustomerPhotoFileList/);
 
@@ -28,6 +32,14 @@ const customStart = ordersPage.indexOf('function CustomValue');
 const custom = ordersPage.slice(customStart, ordersPage.indexOf('function CollageUploadDetails'));
 assert.doesNotMatch(custom, /<img /);
 assert.match(custom, /CustomerPhotoFileList/);
+
+// Final saved preview may render an <img>; originals must never be used as the preview src fallback.
+const previewStart = ordersPage.indexOf('function resolveSavedFinalPreviewSrc');
+const previewBlock = ordersPage.slice(previewStart, ordersPage.indexOf('export default function AdminOrdersPage'));
+assert.match(previewBlock, /<img/);
+assert.match(previewBlock, /object-contain/);
+assert.doesNotMatch(previewBlock, /uploadedFile\)\s*\|\|/);
+assert.doesNotMatch(previewBlock, /originalDownloadHref\(entry\.uploadedFile\)/);
 
 assert.doesNotMatch(opsPanel, /Customer photos by product \/ size/);
 assert.match(opsPanel, /Photo replacements/);

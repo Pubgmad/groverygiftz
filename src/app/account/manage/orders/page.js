@@ -206,7 +206,7 @@ function CustomerPhotoFileList({ files, heading, label, prefix = 'original-uploa
   return (
     <div className="mt-1 min-w-0 max-w-full space-y-1.5">
       <p className="text-[11px] font-semibold text-gray-600">
-        {heading || 'Customer Photos'} — {uploaded.length} file{uploaded.length === 1 ? '' : 's'}
+        {heading || 'Customer Files (Originals)'} — {uploaded.length} file{uploaded.length === 1 ? '' : 's'}
       </p>
       <ul className="min-w-0 space-y-1.5">
         {uploaded.map((file, idx) => (
@@ -227,7 +227,7 @@ function CustomValue({ value }) {
   if (Array.isArray(value)) {
     const uploaded = value.filter((file) => isUploadedFile(file));
     if (uploaded.length > 0) {
-      return <CustomerPhotoFileList files={uploaded} heading="Customer Photos" />;
+      return <CustomerPhotoFileList files={uploaded} heading="Customer Files (Originals)" />;
     }
     return (
       <span className="flex min-w-0 max-w-full flex-col gap-2 break-words sm:flex-row sm:flex-wrap">
@@ -236,7 +236,7 @@ function CustomValue({ value }) {
     );
   }
   if (isUploadedFile(value)) {
-    return <CustomerPhotoFileList files={[value]} heading="Customer Photos" />;
+    return <CustomerPhotoFileList files={[value]} heading="Customer Files (Originals)" />;
   }
   if (value && typeof value === 'object') {
     return (
@@ -270,66 +270,122 @@ function CollageUploadDetails({ groups }) {
     </div>
   );
 }
-function PreviewDetails({ preview }) {
+/** Saved final preview only — never fall back to the original customer upload. */
+function resolveSavedFinalPreviewSrc(entry = {}) {
+  const fromAsset = customerImageDisplaySrc(entry.finalPreviewImage)
+    || String(entry.finalPreviewImage?.displayUrl || '').trim()
+    || String(entry.finalPreviewImage?.previewUrl || '').trim();
+  if (fromAsset && !String(fromAsset).startsWith('blob:')) return fromAsset;
+
+  const assetUrl = String(entry.finalPreviewImage?.url || '').trim();
+  if (assetUrl && !assetUrl.startsWith('blob:') && !assetUrl.includes('/api/customization-upload/original-file/')) {
+    return assetUrl;
+  }
+
+  const dataUrl = String(entry.finalPreviewDataUrl || '').trim();
+  // Persistable saved previews only — skip unsaved editor blobs.
+  if (dataUrl.startsWith('data:image/') || ((dataUrl.startsWith('/') || dataUrl.startsWith('http')) && !dataUrl.startsWith('blob:'))) {
+    return dataUrl;
+  }
+  return '';
+}
+
+function SavedPreviewCard({
+  previewSrc,
+  label,
+  productTitle,
+  variant,
+  frameLabel,
+  downloadName,
+  instructions,
+  adjustments,
+}) {
+  return (
+    <div className="min-w-0 max-w-full overflow-hidden rounded-md border border-primary-100 bg-white p-2 space-y-2">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <p className="min-w-0 text-xs font-semibold text-gray-900 break-words">{label}</p>
+        {productTitle ? <p className="min-w-0 text-[11px] text-gray-600 break-words"><span className="font-medium">Product:</span> {productTitle}</p> : null}
+        {variant ? <p className="min-w-0 text-[11px] text-gray-600 break-words"><span className="font-medium">Variant:</span> {variant}</p> : null}
+        {frameLabel ? <p className="min-w-0 text-[11px] text-gray-500 break-words">{frameLabel}</p> : null}
+      </div>
+      {previewSrc ? (
+        <div className="min-w-0 space-y-2">
+          <a href={previewSrc} target="_blank" rel="noopener noreferrer" className="block max-w-full overflow-hidden rounded-lg border bg-gray-50">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={previewSrc}
+              alt={label || 'Saved customization preview'}
+              loading="lazy"
+              decoding="async"
+              className="mx-auto max-h-72 w-full max-w-full object-contain"
+            />
+          </a>
+          <DownloadButton href={previewSrc} filename={downloadName} tone="accent">
+            <span className="inline-flex items-center gap-1"><FiDownload size={14} /> Download preview</span>
+          </DownloadButton>
+        </div>
+      ) : (
+        <p className="rounded-lg border border-dashed border-gray-200 bg-gray-50 px-3 py-2 text-[11px] font-medium text-gray-500">
+          No saved preview
+        </p>
+      )}
+      {instructions ? <p className="text-xs text-gray-700 break-words"><span className="font-medium">Instructions:</span> {instructions}</p> : null}
+      {adjustments ? (
+        <p className="text-xs text-gray-700 break-words">
+          <span className="font-medium">Saved alignment:</span> zoom {adjustments.zoom}, x {adjustments.x}, y {adjustments.y}
+          {adjustments.orientation ? `, direction ${adjustments.orientation}` : ''}
+          {adjustments.filter ? `, filter ${adjustments.filter}` : ''}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function PreviewDetails({ preview, productTitle = '', variant = '' }) {
   const previews = Array.isArray(preview?.previews) ? preview.previews : [];
   if (previews.length > 0) {
     return (
       <div className="min-w-0 max-w-full overflow-hidden rounded-md bg-primary-50 border border-primary-100 p-2 space-y-2 text-xs text-gray-700 break-words">
-        <p className="font-semibold text-primary-800">Saved preview / crop instructions</p>
-        <p><span className="font-medium">Preview:</span> {preview.previewTitle || '-'}</p>
+        <p className="font-semibold text-primary-800">Saved Customization Preview</p>
+        {preview.previewTitle ? <p><span className="font-medium">Preview set:</span> {preview.previewTitle}</p> : null}
         {previews.map((entry, index) => {
-          const finalPreviewUrl = customerImageDisplaySrc(entry.finalPreviewImage)
-            || entry.finalPreviewImage?.displayUrl
-            || (entry.finalPreviewImage?.url && !String(entry.finalPreviewImage.url).startsWith('blob:') ? entry.finalPreviewImage.url : '')
-            || (entry.finalPreviewDataUrl && !String(entry.finalPreviewDataUrl).startsWith('blob:') && !String(entry.finalPreviewDataUrl).startsWith('data:') ? entry.finalPreviewDataUrl : '');
+          const finalPreviewUrl = resolveSavedFinalPreviewSrc(entry);
           return (
-            <div key={`${entry.areaLabel || 'area'}-${index}`} className="min-w-0 max-w-full overflow-hidden rounded-md border border-primary-100 bg-white p-2 space-y-2">
-              <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
-                <p className="min-w-0 font-semibold text-gray-900 break-words">{entry.areaLabel || `Photo ${index + 1}`}</p>
-                <p className="text-[11px] font-semibold text-gray-500 break-words">Frame: {entry.width || '-'} x {entry.height || '-'} {entry.unit || 'inch'}</p>
-              </div>
-              <ul className="min-w-0 space-y-1.5">
-                {isUploadedFile(entry.uploadedFile) ? (
-                  <CustomerPhotoFileRow file={entry.uploadedFile} index={index} label={entry.areaLabel || 'Original'} prefix="original-upload" />
-                ) : null}
-                {finalPreviewUrl ? (
-                  <li className="flex min-w-0 items-center gap-2 rounded-lg border bg-white px-2.5 py-2">
-                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-accent-50 text-accent-700" aria-hidden="true">
-                      <FiFile size={16} />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-semibold text-gray-900">Final preview {String(index + 1).padStart(2, '0')}</p>
-                      <p className="truncate text-[10px] text-gray-500">{entry.areaLabel || 'Customized preview'}</p>
-                    </div>
-                    <DownloadButton href={finalPreviewUrl} filename={buildDownloadName('customized-preview', entry.areaLabel, index, entry.finalPreviewImage || { url: finalPreviewUrl, type: 'image/jpeg' })} tone="accent">
-                      <span className="inline-flex items-center gap-1"><FiDownload size={14} /> Download</span>
-                    </DownloadButton>
-                  </li>
-                ) : null}
-              </ul>
-              {entry.instructions && <p><span className="font-medium">Instructions:</span> {entry.instructions}</p>}
-              {entry.adjustments && (<p><span className="font-medium">Saved alignment:</span> zoom {entry.adjustments.zoom}, x {entry.adjustments.x}, y {entry.adjustments.y}, direction {entry.adjustments.orientation || 'auto'}</p>)}
-            </div>
+            <SavedPreviewCard
+              key={`${entry.areaLabel || 'area'}-${index}`}
+              previewSrc={finalPreviewUrl}
+              label={entry.areaLabel || `Unit ${index + 1}`}
+              productTitle={productTitle}
+              variant={variant}
+              frameLabel={`Frame: ${entry.width || '-'} x ${entry.height || '-'} ${entry.unit || 'inch'}`}
+              downloadName={buildDownloadName('customized-preview', entry.areaLabel, index, entry.finalPreviewImage || { url: finalPreviewUrl, type: 'image/jpeg' })}
+              instructions={entry.instructions}
+              adjustments={entry.adjustments}
+            />
           );
         })}
       </div>
     );
   }
-  if (preview?.uploadedFile?.url) {
-    const legacyPreviewUrl = preview.finalPreviewImage?.url || preview.finalPreviewDataUrl || '';
+
+  const legacyPreviewUrl = resolveSavedFinalPreviewSrc({
+    finalPreviewImage: preview?.finalPreviewImage,
+    finalPreviewDataUrl: preview?.finalPreviewDataUrl,
+  });
+  // Legacy single-preview records: show preview image when saved; never substitute the original upload.
+  if (legacyPreviewUrl || preview?.uploadedFile?.url || preview?.previewTitle || preview?.aspectRatio) {
     return (
       <div className="min-w-0 max-w-full overflow-hidden rounded-md bg-primary-50 border border-primary-100 p-2 space-y-2 text-xs text-gray-700 break-words">
-        <p className="font-semibold text-primary-800">Saved preview / crop instructions</p>
-        <CustomerPhotoFileList files={[preview.uploadedFile]} heading="Original upload" label={preview.sourceField || 'preview'} />
-        {legacyPreviewUrl && !String(legacyPreviewUrl).startsWith('blob:') && !String(legacyPreviewUrl).startsWith('data:') ? (
-          <DownloadButton href={legacyPreviewUrl} filename={buildDownloadName('customized-preview', preview.sourceField || 'preview', 0, preview.finalPreviewImage || preview.uploadedFile)} tone="accent">
-            <span className="inline-flex items-center gap-1"><FiDownload size={14} /> Download final preview</span>
-          </DownloadButton>
-        ) : null}
-        <p><span className="font-medium">Source field:</span> {preview.sourceField || '-'}</p>
-        <p><span className="font-medium">Frame:</span> {preview.previewTitle || '-'}</p>
-        <p><span className="font-medium">Ratio:</span> {preview.aspectRatio || '-'}</p>
-        {preview.adjustments && (<p><span className="font-medium">Crop:</span> zoom {preview.adjustments.zoom}, x {preview.adjustments.x}, y {preview.adjustments.y}, filter {preview.adjustments.filter}</p>)}
+        <p className="font-semibold text-primary-800">Saved Customization Preview</p>
+        <SavedPreviewCard
+          previewSrc={legacyPreviewUrl}
+          label={preview.sourceField || preview.previewTitle || 'Saved preview'}
+          productTitle={productTitle}
+          variant={variant}
+          frameLabel={preview.previewTitle || preview.aspectRatio ? `Frame: ${preview.previewTitle || '-'} · Ratio: ${preview.aspectRatio || '-'}` : ''}
+          downloadName={buildDownloadName('customized-preview', preview.sourceField || 'preview', 0, preview.finalPreviewImage || { url: legacyPreviewUrl, type: 'image/jpeg' })}
+          adjustments={preview.adjustments}
+        />
       </div>
     );
   }
@@ -1011,7 +1067,13 @@ export default function AdminOrdersPage() {
                         <div className="min-w-0 max-w-full overflow-hidden rounded-md bg-white border p-2 space-y-1 break-words"><p className="text-xs font-semibold text-gray-600">Customization</p>{Object.entries(item.customFields).map(([label, value]) => (<div key={label} className="min-w-0 text-xs text-gray-700 break-words"><span className="font-medium">{label}: </span><CustomValue value={value} /></div>))}</div>
                       )}
                       {item.collageUploads && <CollageUploadDetails groups={item.collageUploads} />}
-                      {item.customizationPreview && <PreviewDetails preview={item.customizationPreview} />}
+                      {item.customizationPreview && (
+                        <PreviewDetails
+                          preview={item.customizationPreview}
+                          productTitle={item.title}
+                          variant={item.variant}
+                        />
+                      )}
                     </div>
                   ))}
                 </div>
