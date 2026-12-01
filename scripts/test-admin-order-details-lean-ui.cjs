@@ -48,7 +48,7 @@ assert.match(previewBlock, /originalDownloadHref\(originalFile,\s*originalFilena
 assert.match(previewBlock, /fullWidth/);
 assert.match(previewBlock, /grid-cols-1 gap-2 sm:grid-cols-2/);
 assert.match(previewBlock, /Original unavailable/);
-assert.match(ordersPage, /withDownloadName/);
+assert.match(ordersPage, /buildOriginalDownloadHref/);
 assert.doesNotMatch(previewBlock, /src=\{original/);
 assert.doesNotMatch(ordersPage, /function CustomerPhotoThumb/);
 

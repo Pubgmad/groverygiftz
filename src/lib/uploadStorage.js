@@ -67,6 +67,19 @@ export async function readUploadFile(relativePath) {
   return { buffer, stat: fileStat, filePath };
 }
 
+/** Metadata-only lookup — does not read file bytes into memory. */
+export async function statUploadFile(relativePath) {
+  const filePath = storagePath(relativePath);
+  if (!filePath) return null;
+  try {
+    const fileStat = await stat(filePath);
+    return { stat: fileStat, filePath, size: fileStat.size };
+  } catch (error) {
+    if (error?.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
 export async function deleteUploadByUrl(url) {
   const relativePath = pathFromPublicUrl(url);
   if (!relativePath) return false;

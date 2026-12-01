@@ -12,6 +12,7 @@ import { assertCanAccessOrder } from '@/lib/opsStaffAccess';
 import { isPaymentSatisfiedForDispatch } from '@/lib/opsConstants';
 import { logAdminAudit } from '@/lib/adminAccess';
 import { resignCustomerDisplayUrls } from '@/lib/customerFileAccess';
+import { attachVerifiedOriginalUploadSizes } from '@/lib/originalUploadBytes';
 import { attachAdminConfirmationEmails } from '@/lib/orderConfirmationOutbox';
 import { getConfirmedScheduleDates, getOrderDeliveryEstimate } from '@/lib/orderDeliveryEstimate';
 
@@ -45,7 +46,10 @@ export async function GET(req, { params }) {
     expectedReadyDate: dates?.expectedReadyDate || '',
     estimatedDeliveryDate: dates?.estimatedDeliveryDate || '',
   });
-  if (session.user.type === 'admin') await attachAdminConfirmationEmails(withDisplay);
+  if (session.user.type === 'admin') {
+    await attachAdminConfirmationEmails(withDisplay);
+    await attachVerifiedOriginalUploadSizes(withDisplay);
+  }
   return NextResponse.json(session.user.type === 'admin' ? withDisplay : stripMakingCostFromOrder(withDisplay));
 }
 

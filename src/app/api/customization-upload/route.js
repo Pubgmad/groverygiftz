@@ -41,7 +41,9 @@ export async function POST(req) {
     const originalUrl = `/api/customization-upload/original-file/${encodedPath}?name=${encodeURIComponent(file.name)}`;
     const displayPath = previewStored?.relativePath || stored.relativePath;
     const displayUrl = buildCustomerDisplayUrl(displayPath);
-    return NextResponse.json({ name: file.name, type: format.mime, size: file.size, url: originalUrl, originalUrl, displayUrl, storagePath: stored.relativePath, previewStoragePath: previewStored?.relativePath || '', previewType: previewFormat?.mime || '' }, { status: 201 });
+    // Authoritative size = stored original bytes (not a preview/thumbnail estimate).
+    const storedBytes = fileBuffer.length;
+    return NextResponse.json({ name: file.name, type: format.mime, size: storedBytes, url: originalUrl, originalUrl, displayUrl, storagePath: stored.relativePath, previewStoragePath: previewStored?.relativePath || '', previewType: previewFormat?.mime || '' }, { status: 201 });
   } catch (error) {
     const message = String(error?.message || '');
     if (/ENOSPC|EROFS|EACCES|ENOENT/i.test(message)) {

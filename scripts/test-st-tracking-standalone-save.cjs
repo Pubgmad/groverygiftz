@@ -34,5 +34,7 @@ assert.match(previewBlock, /formatFileSize\(originalFile\?\.size\)/);
 assert.match(previewBlock, /formatFileSize\(legacyOriginal\?\.size\)/);
 assert.match(previewBlock, /Download Preview/);
 assert.match(previewBlock, /buildFrameDownloadFilename/);
+assert.match(ordersPage, /buildOriginalDownloadHref/);
+assert.match(ordersPage, /1 KB = 1024 B/);
 
 console.log('OK: ST tracking standalone save + original size label checks passed');

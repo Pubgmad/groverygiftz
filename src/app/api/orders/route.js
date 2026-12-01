@@ -11,6 +11,7 @@ import { stripMakingCostFromOrder } from '@/lib/makingCost';
 import { buildAdminOrderFilter, parseOrderReportFilters, ORDER_STATUS_ALIASES } from '@/lib/adminOrderQuery';
 import { mergeStaffOrderFilter } from '@/lib/opsStaffAccess';
 import { resignCustomerDisplayUrls } from '@/lib/customerFileAccess';
+import { attachVerifiedOriginalUploadSizes } from '@/lib/originalUploadBytes';
 import { attachAdminConfirmationEmails } from '@/lib/orderConfirmationOutbox';
 
 export async function GET(req) {
@@ -86,7 +87,11 @@ export async function GET(req) {
     });
     return session.user.type === 'admin' ? next : stripMakingCostFromOrder(next);
   });
-  if (session.user.type === 'admin') await attachAdminConfirmationEmails(displayOrders);
+  if (session.user.type === 'admin') {
+    await attachAdminConfirmationEmails(displayOrders);
+    // Replace stored upload size metadata with verified original storage Content-Length.
+    await attachVerifiedOriginalUploadSizes(displayOrders);
+  }
 
   return NextResponse.json({ orders: displayOrders, total, page, limit, pages: Math.ceil(total / limit) });
 }

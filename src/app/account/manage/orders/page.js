@@ -19,6 +19,7 @@ import { ORDER_SOURCE_LABELS, OPS_STATUS_LABELS, isDelayedOrder } from '@/lib/op
 import { todayIstYmd, tomorrowIstYmd } from '@/lib/istTime';
 import { FiDownload, FiFile, FiPlus, FiRefreshCw, FiX } from 'react-icons/fi';
 import { customerImageDisplaySrc } from '@/lib/configuredImages';
+import { buildOriginalDownloadHref } from '@/lib/originalUploadHref';
 
 function AdminDateField({ label, value, onChange, title }) {
   return (
@@ -112,9 +113,10 @@ const confirmationArchiveLabel = (status) => {
 const isUploadedFile = (value) => value && typeof value === 'object' && value.url;
 const addressLine = (address = {}) => [address.line1, address.line2, address.city, address.state, address.pincode].filter(Boolean).join(', ');
 
+/** Binary units (1 KB = 1024 B, 1 MB = 1048576 B). Android Files may show decimal MB for the same bytes. */
 const formatFileSize = (bytes) => {
   const size = Number(bytes || 0);
-  if (!size) return '';
+  if (!size || !Number.isFinite(size)) return '';
   if (size >= 1024 * 1024 * 1024) return `${(size / (1024 * 1024 * 1024)).toFixed(2)} GB`;
   if (size >= 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(2)} MB`;
   if (size >= 1024) return `${(size / 1024).toFixed(1)} KB`;
@@ -124,26 +126,9 @@ const fileSizeLabel = (file) => {
   const size = formatFileSize(file?.size);
   return size ? ` (${size})` : '';
 };
-const withDownloadName = (href, downloadName) => {
-  if (!href || !downloadName) return href || '';
-  try {
-    const url = new URL(href, 'https://local.invalid');
-    url.searchParams.set('name', downloadName);
-    return `${url.pathname}${url.search}`;
-  } catch {
-    const joiner = href.includes('?') ? '&' : '?';
-    return `${href}${joiner}name=${encodeURIComponent(downloadName)}`;
-  }
-};
 
-const originalDownloadHref = (file, downloadName = '') => {
-  if (!file?.url) return '';
-  if (file.originalUrl) return withDownloadName(file.originalUrl, downloadName);
-  if (!String(file.url).startsWith('/customizations/')) return withDownloadName(file.url, downloadName);
-  const filename = String(file.url).split('/').pop();
-  const name = downloadName || file.name || filename || 'original-upload';
-  return `/api/customization-upload/original/${encodeURIComponent(filename)}?name=${encodeURIComponent(name)}`;
-};
+/** Download href for the exact original storage asset (never display/preview paths). */
+const originalDownloadHref = (file, downloadName = '') => buildOriginalDownloadHref(file, downloadName);
 const getFileExtension = (file = {}) => {
   const fromName = String(file.name || '').split('.').pop();
   if (fromName && fromName !== file.name) return fromName.toLowerCase();
