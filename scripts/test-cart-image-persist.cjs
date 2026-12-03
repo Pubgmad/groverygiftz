@@ -230,6 +230,11 @@ const liveSources = customerImageDisplaySources(livePhoto);
 assert.equal(liveSources[0], 'blob:http://local/preview');
 assert.ok(liveSources.includes(livePhoto.displayUrl));
 assert.ok(!liveSources.some((url) => url.includes('original-file')), 'cart thumbs must not use original-file');
+assert.ok(
+  !liveSources.some((url) => url.includes('/customer-file/') && !/[?&]sig=/.test(url)),
+  'cart thumbs must not use unsigned customer-file URLs'
+);
+assert.match(configuredImagesSource, /isSignedCustomerFileUrl/);
 
 const drawerSections = getConfiguredImageSections({
   customFields: { 'Customer Photos': [livePhoto] },

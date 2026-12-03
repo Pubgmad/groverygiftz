@@ -2,7 +2,15 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { trackGA4Ecommerce } from '@/lib/ga4';
-import { isSameCartLine, mergeCartItems, persistGuestCart, readGuestCart, removeGuestCart, stripDisplayOnlyPreviewData } from '@/lib/cartPersist';
+import {
+  isSameCartLine,
+  mergeCartItems,
+  overlaySignedDisplayUrls,
+  persistGuestCart,
+  readGuestCart,
+  removeGuestCart,
+  stripDisplayOnlyPreviewData,
+} from '@/lib/cartPersist';
 import { reconcileCartAgainstPurchasedItems } from '@/lib/cartReconcile';
 
 const CartContext = createContext();
@@ -30,11 +38,28 @@ export function CartProvider({ children }) {
   const activeCustomerRef = useRef('');
   const persistGenerationRef = useRef(0);
   const persistAbortRef = useRef(null);
+  /** Bumped on user cart mutations so stale refresh-display responses cannot replace newer lines. */
+  const cartMutationRef = useRef(0);
 
   const applyCart = (nextCart) => {
     cartRef.current = nextCart;
     setCart(nextCart);
     return nextCart;
+  };
+
+  const bumpCartMutation = () => {
+    cartMutationRef.current += 1;
+    return cartMutationRef.current;
+  };
+
+  const applyResignedCartSafely = (resignedCart, mutationAtStart) => {
+    if (!Array.isArray(resignedCart)) return;
+    if (cartMutationRef.current === mutationAtStart) {
+      applyCart(resignedCart);
+      return;
+    }
+    // User changed the cart while resign was in flight — keep newer lines, only refresh display URLs.
+    applyCart(overlaySignedDisplayUrls(cartRef.current || [], resignedCart));
   };
 
   useEffect(() => {
@@ -48,6 +73,7 @@ export function CartProvider({ children }) {
         }
         return;
       }
+      const mutationAtStart = cartMutationRef.current;
       applyCart(savedCart);
       try {
         const res = await fetch('/api/customization-upload/refresh-display', {
@@ -57,7 +83,9 @@ export function CartProvider({ children }) {
         });
         if (res.ok) {
           const data = await res.json();
-          if (!cancelled && Array.isArray(data.cart)) applyCart(data.cart);
+          if (!cancelled && Array.isArray(data.cart)) {
+            applyResignedCartSafely(data.cart, mutationAtStart);
+          }
         }
       } catch {}
       if (!cancelled) {
@@ -86,8 +114,9 @@ export function CartProvider({ children }) {
 
     syncingRef.current = true;
     setCartSyncing(true);
+    const mutationAtStart = cartMutationRef.current;
     fetch('/api/customers/saved-lists')
-      .then((res) => res.ok ? res.json() : Promise.reject())
+      .then((res) => (res.ok ? res.json() : Promise.reject()))
       .then(async (data) => {
         const guestCart = mergeCartItems(cartRef.current || [], readGuestCart());
         let merged = mergeCartItems(data.cart || [], guestCart);
@@ -99,9 +128,19 @@ export function CartProvider({ children }) {
           });
           if (refreshRes.ok) {
             const refreshed = await refreshRes.json();
-            if (Array.isArray(refreshed.cart)) merged = refreshed.cart;
+            if (Array.isArray(refreshed.cart)) {
+              if (cartMutationRef.current === mutationAtStart) {
+                merged = refreshed.cart;
+              } else {
+                // Preserve any items added during resign; only overlay signed display URLs.
+                const latest = mergeCartItems(cartRef.current || [], readGuestCart());
+                merged = overlaySignedDisplayUrls(mergeCartItems(latest, merged), refreshed.cart);
+              }
+            }
           }
         } catch {}
+        // Final merge immediately before apply/PUT so late Add-to-Cart wins.
+        merged = mergeCartItems(merged, mergeCartItems(cartRef.current || [], readGuestCart()));
         applyCart(merged);
         try {
           const saveRes = await fetch('/api/customers/saved-lists', {
@@ -109,7 +148,12 @@ export function CartProvider({ children }) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ cart: stripDisplayOnlyPreviewData(merged) }),
           });
-          if (saveRes.ok) removeGuestCart();
+          if (saveRes.ok && cartMutationRef.current === mutationAtStart) {
+            removeGuestCart();
+          } else if (saveRes.ok) {
+            // Newer local mutations may still need guest backup until their PUT lands.
+            persistGuestCart(cartRef.current || []);
+          }
         } catch {}
         syncedCustomerRef.current = session.user.id;
         activeCustomerRef.current = session.user.id;
@@ -120,6 +164,8 @@ export function CartProvider({ children }) {
           applyCart(guestCart);
           persistGuestCart(guestCart);
         }
+        // Mark synced so cartReady is not stuck false forever after a GET failure.
+        syncedCustomerRef.current = session.user.id;
         activeCustomerRef.current = session.user.id;
       })
       .finally(() => {
@@ -159,6 +205,10 @@ export function CartProvider({ children }) {
       persistGuestCart(snapshot);
       return;
     }
+    // Dual-write guest backup until Mongo sync for this session is confirmed (or while syncing).
+    if (!syncedCustomerRef.current || syncingRef.current || syncedCustomerRef.current !== session?.user?.id) {
+      persistGuestCart(snapshot);
+    }
     persistAbortRef.current?.abort();
     const controller = new AbortController();
     persistAbortRef.current = controller;
@@ -168,8 +218,13 @@ export function CartProvider({ children }) {
       body: JSON.stringify({ cart: snapshot }),
       signal: controller.signal,
     }).then((res) => {
-      if (res.ok && generation === persistGenerationRef.current && syncedCustomerRef.current) removeGuestCart();
-    }).catch(() => {});
+      if (res.ok && generation === persistGenerationRef.current && syncedCustomerRef.current) {
+        removeGuestCart();
+      }
+    }).catch(() => {
+      // Keep guest backup on failure so refresh/Back can restore the cart.
+      if (snapshot.length) persistGuestCart(snapshot);
+    });
   };
 
   const flushGuestCart = () => {
@@ -192,17 +247,18 @@ export function CartProvider({ children }) {
       persistCartNow(cartRef.current, { authenticated: true });
     }, 350);
     return () => clearTimeout(timer);
-  }, [cart, status, session?.user?.id, session?.user?.type]);
+  }, [cart, status, session?.user?.id, session?.user?.type, cartSyncing]);
 
   const addToCart = (item, options = {}) => {
+    bumpCartMutation();
     const prev = cartRef.current || [];
     const existing = !item.cartItemId && prev.find((entry) => isSameCartLine(entry, item.productId, item.variant));
     let nextCart;
     if (existing) {
-      nextCart = prev.map((entry) => isSameCartLine(entry, item.productId, item.variant)
+      nextCart = prev.map((entry) => (isSameCartLine(entry, item.productId, item.variant)
         ? { ...entry, quantity: capQuantity(entry.quantity + item.quantity, item.availableStock ?? entry.availableStock) }
         : entry
-      );
+      ));
     } else {
       nextCart = [...prev, { ...item, quantity: capQuantity(item.quantity, item.availableStock) }];
     }
@@ -216,6 +272,7 @@ export function CartProvider({ children }) {
   };
 
   const removeFromCart = (productId, variant, cartItemId) => {
+    bumpCartMutation();
     const removed = (cartRef.current || []).filter((item) => isSameCartLine(item, productId, variant, cartItemId));
     const nextCart = (cartRef.current || []).filter((item) => !isSameCartLine(item, productId, variant, cartItemId));
     applyCart(nextCart);
@@ -225,10 +282,13 @@ export function CartProvider({ children }) {
 
   const updateQuantity = (productId, variant, quantity, cartItemId) => {
     if (quantity <= 0) return removeFromCart(productId, variant, cartItemId);
+    bumpCartMutation();
     const previous = (cartRef.current || []).filter((item) => isSameCartLine(item, productId, variant, cartItemId));
-    const nextCart = (cartRef.current || []).map((item) =>
-      isSameCartLine(item, productId, variant, cartItemId) ? { ...item, quantity: capQuantity(quantity, item.availableStock) } : item
-    );
+    const nextCart = (cartRef.current || []).map((item) => (
+      isSameCartLine(item, productId, variant, cartItemId)
+        ? { ...item, quantity: capQuantity(quantity, item.availableStock) }
+        : item
+    ));
     applyCart(nextCart);
     persistCartNow(nextCart);
     previous.forEach((item) => {
@@ -239,12 +299,14 @@ export function CartProvider({ children }) {
   };
 
   const clearCart = () => {
+    bumpCartMutation();
     applyCart([]);
     removeGuestCart();
     persistCartNow([]);
   };
 
   const removePurchasedCartItems = (purchasedItems = []) => {
+    bumpCartMutation();
     const nextCart = reconcileCartAgainstPurchasedItems(cartRef.current || [], purchasedItems);
     applyCart(nextCart);
     if (!nextCart.length) removeGuestCart();
@@ -258,7 +320,22 @@ export function CartProvider({ children }) {
   const cartReady = localLoaded && (!currentCustomerId || (syncedCustomerRef.current === currentCustomerId && !cartSyncing));
 
   return (
-    <CartContext.Provider value={{ cart, addToCart, removeFromCart, updateQuantity, clearCart, removePurchasedCartItems, flushGuestCart, cartCount, cartTotal, cartReady, cartSyncing, isCartOpen, setIsCartOpen }}>
+    <CartContext.Provider value={{
+      cart,
+      addToCart,
+      removeFromCart,
+      updateQuantity,
+      clearCart,
+      removePurchasedCartItems,
+      flushGuestCart,
+      cartCount,
+      cartTotal,
+      cartReady,
+      cartSyncing,
+      isCartOpen,
+      setIsCartOpen,
+    }}
+    >
       {children}
     </CartContext.Provider>
   );

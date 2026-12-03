@@ -70,9 +70,15 @@ export function nudgeInterestEstimate(current, config = {}, intensity = 'normal'
   return Math.min(max, Math.max(min, next));
 }
 
+const DEFAULT_INTEREST_LABEL = '{count} People Viewing Now';
+const LEGACY_INTEREST_LABEL = '{count} live product views';
+
 export function formatInterestLabel(count, config = {}) {
-  const template = String(config.labelTemplate || '').trim()
-    || '{count} live product views';
+  let template = String(config.labelTemplate || '').trim();
+  // Migrate the previous default wording; preserve any custom Admin template.
+  if (!template || template.toLowerCase() === LEGACY_INTEREST_LABEL.toLowerCase()) {
+    template = DEFAULT_INTEREST_LABEL;
+  }
   return template.replace(/\{count\}/gi, String(count));
 }
 

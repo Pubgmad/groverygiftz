@@ -47,6 +47,59 @@ export function cartDisplayUploadRef(photo) {
 }
 
 /**
+ * Copy resigned/signed displayUrl values from `source` onto matching assets in `target`
+ * without replacing cart lines. Prevents refresh-display from wiping newer Add-to-Cart items.
+ */
+export function overlaySignedDisplayUrls(target, source) {
+  if (target == null || source == null) return target;
+  if (Array.isArray(target) && Array.isArray(source)) {
+    const looksLikeCartLines = target.some((item) => item && typeof item === 'object' && (item.productId || item.cartItemId));
+    if (looksLikeCartLines) {
+      return target.map((item, index) => {
+        if (!item || typeof item !== 'object') return item;
+        const match = source.find((entry) => (
+          entry
+          && typeof entry === 'object'
+          && (
+            (item.cartItemId && entry.cartItemId === item.cartItemId)
+            || (!item.cartItemId && entry.productId === item.productId && entry.variant === item.variant)
+          )
+        )) || source[index];
+        return match ? overlaySignedDisplayUrls(item, match) : item;
+      });
+    }
+    return target.map((item, index) => {
+      if (!item || typeof item !== 'object') return item;
+      const match = source.find((entry) => (
+        entry
+        && typeof entry === 'object'
+        && (
+          (item.storagePath && entry.storagePath === item.storagePath)
+          || (item.url && entry.url === item.url)
+          || (item.originalUrl && entry.originalUrl === item.originalUrl)
+        )
+      )) || source[index];
+      return match ? overlaySignedDisplayUrls(item, match) : item;
+    });
+  }
+  if (typeof target !== 'object' || typeof source !== 'object' || Array.isArray(target) || Array.isArray(source)) {
+    return target;
+  }
+
+  const next = { ...target };
+  if (typeof source.displayUrl === 'string' && source.displayUrl.trim()) {
+    next.displayUrl = source.displayUrl;
+  }
+  Object.keys(next).forEach((key) => {
+    if (key === 'displayUrl') return;
+    if (next[key] && typeof next[key] === 'object') {
+      next[key] = overlaySignedDisplayUrls(next[key], source[key]);
+    }
+  });
+  return next;
+}
+
+/**
  * Deep-clean cart/order payloads before localStorage or Mongo writes.
  * Drops previewUrl / finalPreviewDataUrl and any blob:/data: string values.
  */

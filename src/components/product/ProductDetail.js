@@ -98,7 +98,7 @@ export default function ProductDetail({ product }) {
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [sizeChartOpen, setSizeChartOpen] = useState(false);
   const settings = useDeliverySettings();
-  const { addToCart, setIsCartOpen } = useCart();
+  const { addToCart, setIsCartOpen, flushGuestCart } = useCart();
   const router = useRouter();
   const viewedProductRef = useRef('');
   const customTextTrackedRef = useRef({});
@@ -1127,6 +1127,8 @@ export default function ProductDetail({ product }) {
     setActionLoading('buy');
     try {
       if (!(await addConfiguredProductToCart({ openCart: false }))) return;
+      // Ensure guest storage has the latest durable cart before checkout hydrates.
+      flushGuestCart?.();
       setIsCartOpen(false);
       toast.success('Taking you to checkout...');
       startNavigationFeedback();

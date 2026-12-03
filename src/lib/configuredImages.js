@@ -19,6 +19,9 @@ const customerFileUrlFromStoragePath = (relativePath = '') => {
 
 const isOriginalFileUrl = (url = '') => String(url || '').includes('/api/customization-upload/original-file/');
 const isHeicLikeUrl = (url = '') => /\.(heic|heif)(\?|#|$)/i.test(String(url || '').split('?')[0]);
+const isCustomerFileUrl = (url = '') => String(url || '').includes('/api/customization-upload/customer-file/');
+/** Guest thumbs 401 without ?sig= — never treat unsigned customer-file paths as display sources. */
+const isSignedCustomerFileUrl = (url = '') => isCustomerFileUrl(url) && /[?&]sig=/.test(String(url || ''));
 
 const firstDurable = (...candidates) => {
   for (const candidate of candidates) {
@@ -33,19 +36,24 @@ const pushDisplaySrc = (urls, seen, value, { allowEphemeral = false, allowOrigin
   if (!url || seen.has(url)) return;
   if (!allowEphemeral && isEphemeralMediaUrl(url)) return;
   if (!allowOriginalFile && isOriginalFileUrl(url)) return;
+  // Unsigned customer-file URLs always 401 for guests — skip them.
+  if (isCustomerFileUrl(url) && !isSignedCustomerFileUrl(url)) return;
   seen.add(url);
   urls.push(url);
 };
 
 /**
  * Cart/admin <img> candidates. Blob/data first (same-session after Add to Cart),
- * then signed JPEG displayUrl. Never use original-file (admin-only attachment).
+ * then signed JPEG displayUrl. Never use original-file (admin-only attachment)
+ * or unsigned customer-file reconstructions (guest 401 → "Unavailable").
  */
 export const customerImageDisplaySources = (asset) => {
   if (!asset) return [];
   if (typeof asset === 'string') {
     const url = asset.trim();
-    return url && !isEphemeralMediaUrl(url) && !isOriginalFileUrl(url) ? [url] : [];
+    if (!url || isEphemeralMediaUrl(url) || isOriginalFileUrl(url)) return [];
+    if (isCustomerFileUrl(url) && !isSignedCustomerFileUrl(url)) return [];
+    return [url];
   }
   const urls = [];
   const seen = new Set();
@@ -53,10 +61,16 @@ export const customerImageDisplaySources = (asset) => {
   if (!isHeicLikeUrl(asset.displayUrl)) {
     pushDisplaySrc(urls, seen, asset.displayUrl);
   }
-  pushDisplaySrc(urls, seen, customerFileUrlFromStoragePath(asset.previewStoragePath));
-  pushDisplaySrc(urls, seen, customerFileUrlFromOriginal(asset.url));
-  pushDisplaySrc(urls, seen, customerFileUrlFromOriginal(asset.originalUrl));
-  pushDisplaySrc(urls, seen, customerFileUrlFromStoragePath(asset.storagePath));
+  // Only push reconstructed customer-file paths when they somehow already include a signature.
+  // Prefer previewStoragePath (JPEG for HEIC) over original HEIC storage.
+  for (const candidate of [
+    customerFileUrlFromStoragePath(asset.previewStoragePath),
+    customerFileUrlFromOriginal(asset.url),
+    customerFileUrlFromOriginal(asset.originalUrl),
+    customerFileUrlFromStoragePath(asset.storagePath),
+  ]) {
+    if (isSignedCustomerFileUrl(candidate)) pushDisplaySrc(urls, seen, candidate);
+  }
   if (!isHeicLikeUrl(asset.url)) pushDisplaySrc(urls, seen, asset.url);
   if (!isHeicLikeUrl(asset.displayUrl)) pushDisplaySrc(urls, seen, asset.displayUrl);
   return urls;
