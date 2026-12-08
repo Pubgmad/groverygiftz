@@ -29,6 +29,12 @@ import ProductTrustStats from '@/components/product/ProductTrustStats';
 import { imagePerfMark, imagePerfMeasure } from '@/lib/imagePerf';
 import { readJsonResponse } from '@/lib/safeJsonResponse';
 import { cartDisplayUploadRef, durableUploadRef } from '@/lib/cartPersist';
+import {
+  getUploadIdentity,
+  previewCacheMatchesUpload,
+  shouldAdoptPendingUpload,
+  slotStillHoldsApplyUpload,
+} from '@/lib/previewPairing';
 
 /** Session caches for Apply/cart canvas work — avoid re-decoding the same URLs. */
 const previewImageCache = new Map();
@@ -414,18 +420,25 @@ export default function ProductDetail({ product }) {
     const adjustments = getAreaAdjustments(previewKey);
     const adjustmentsKey = JSON.stringify(adjustments);
     const saved = savedPreviewFilesRef.current[previewKey];
-    const matches = saved?.sourceUrl === uploadedFile.url && saved?.adjustments === adjustmentsKey;
+    const identityMatches = saved?.adjustments === adjustmentsKey
+      && previewCacheMatchesUpload(saved, uploadedFile);
+    // Drop poisoned/stale cache (e.g. preview rendered from Photo A but tagged with Photo B's URL).
+    if (saved && !identityMatches) {
+      delete savedPreviewFilesRef.current[previewKey];
+    }
     // Only reuse a durable server URL — never blob/data cache as cart final preview.
-    if (matches && saved?.file?.url && !saved?.pending) {
+    if (identityMatches && saved?.file?.url && !saved?.pending) {
       return cartDisplayUploadRef(saved.file) || durableUploadRef(saved.file) || saved.file;
     }
     // Already-baked local Apply preview: upload that blob without re-rendering the canvas.
     const localPreview = String(saved?.file?.previewUrl || '');
-    if (matches && (localPreview.startsWith('blob:') || localPreview.startsWith('data:'))) {
+    if (identityMatches && (localPreview.startsWith('blob:') || localPreview.startsWith('data:'))) {
       const file = await uploadRenderedPreviewImage(localPreview, areaLabel, uploadIndex, { localPreviewUrl: localPreview });
       savedPreviewFilesRef.current[previewKey] = {
         file,
         sourceUrl: uploadedFile.url,
+        sourceIdentity: getUploadIdentity(uploadedFile),
+        sourceStoragePath: uploadedFile.storagePath || '',
         adjustments: adjustmentsKey,
         pending: false,
       };
@@ -436,6 +449,8 @@ export default function ProductDetail({ product }) {
     savedPreviewFilesRef.current[previewKey] = {
       file,
       sourceUrl: uploadedFile.url,
+      sourceIdentity: getUploadIdentity(uploadedFile),
+      sourceStoragePath: uploadedFile.storagePath || '',
       adjustments: adjustmentsKey,
       pending: false,
     };
@@ -531,21 +546,45 @@ export default function ProductDetail({ product }) {
     const area = variant
       ? { label: variant.label, width: variant.previewWidth || 1, height: variant.previewHeight || 1, unit: variant.previewUnit || 'inch', frameImage: variant.previewFrameImage || '' }
       : previewAreas[idx] || { label: `Photo ${Number(idx) + 1}`, width: 1, height: 1, unit: 'ratio' };
-    let upload = variant ? variantLabelUploadsRef.current[variant.label] : customerPhotosRef.current[idx];
+    const upload = variant ? variantLabelUploadsRef.current[variant.label] : customerPhotosRef.current[idx];
     if (!previewLoadUrls(upload).length) {
       toast.error('Photo is still loading. Please try again in a moment.');
       return false;
     }
+
+    // Bind this Apply to the photo currently in the slot BEFORE any await.
+    // Never adopt a later Replace upload into a preview rendered from the previous photo.
+    const applySnapshot = {
+      applyIdentity: getUploadIdentity(upload),
+      applySourceUrl: upload?.url || liveBlobUrl(upload) || upload?.previewUrl || '',
+      applyStoragePath: String(upload?.storagePath || ''),
+    };
+    const pendingAtStart = photoUploadPromiseRef.current[idx] || null;
 
     const adjustmentsObj = overrideAdjustments ? { ...getDefaultPreviewAdjustments(), ...overrideAdjustments } : getAreaAdjustments(idx);
     setPreviewAdjustments((prev) => ({ ...prev, [idx]: adjustmentsObj }));
 
     // Genie-style Apply: local preview only on the critical path; durable upload is background.
     if (previewEnabled || variant) {
+      // Lock + generation token BEFORE canvas render so Replace invalidates this Apply mid-flight.
+      previewSaveLocksRef.current.add(idx);
+      const persistToken = (photoUploadTokenRef.current[`persist-${idx}`] || 0) + 1;
+      photoUploadTokenRef.current[`persist-${idx}`] = persistToken;
       setSavingPreviewAreas((prev) => ({ ...prev, [idx]: true }));
       try {
         imagePerfMark('apply:total:start');
         const rendered = await renderFinalPreviewImage(area, idx, upload, adjustmentsObj);
+        if (photoUploadTokenRef.current[`persist-${idx}`] !== persistToken) {
+          previewSaveLocksRef.current.delete(idx);
+          return false;
+        }
+        const liveAfterRender = variant
+          ? variantLabelUploadsRef.current[variant.label]
+          : customerPhotosRef.current[idx];
+        if (!slotStillHoldsApplyUpload(applySnapshot, liveAfterRender)) {
+          previewSaveLocksRef.current.delete(idx);
+          return false;
+        }
         let localPreviewUrl = '';
         if (rendered && typeof rendered !== 'string' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
           const previousLocal = savedPreviewFilesRef.current[idx]?.file?.previewUrl;
@@ -553,10 +592,11 @@ export default function ProductDetail({ product }) {
             try { URL.revokeObjectURL(previousLocal); } catch {}
           }
           localPreviewUrl = URL.createObjectURL(rendered);
-          const sourceKey = upload?.url || liveBlobUrl(upload) || upload?.previewUrl || '';
           savedPreviewFilesRef.current[idx] = {
             file: { previewUrl: localPreviewUrl, type: 'image/jpeg', name: 'local-preview.jpg' },
-            sourceUrl: sourceKey,
+            sourceUrl: applySnapshot.applySourceUrl,
+            sourceIdentity: applySnapshot.applyIdentity,
+            sourceStoragePath: applySnapshot.applyStoragePath,
             adjustments: JSON.stringify(adjustmentsObj),
             pending: true,
           };
@@ -565,29 +605,43 @@ export default function ProductDetail({ product }) {
           throw new Error('Unable to generate the customized preview. Please try again.');
         }
 
-        // Close editor immediately after local card preview; persist in background.
-        previewSaveLocksRef.current.add(idx);
-        const persistToken = (photoUploadTokenRef.current[`persist-${idx}`] || 0) + 1;
-        photoUploadTokenRef.current[`persist-${idx}`] = persistToken;
         const renderedBlob = rendered;
         const localUrl = localPreviewUrl;
         const adjustmentsSnapshot = JSON.stringify(adjustmentsObj);
         void (async () => {
           try {
             let durableUpload = upload;
-            const pendingUpload = photoUploadPromiseRef.current[idx];
-            if (pendingUpload) {
-              const ready = await pendingUpload;
-              if (ready?.url) durableUpload = ready;
-              else durableUpload = variant ? variantLabelUploadsRef.current[variant.label] : customerPhotosRef.current[idx];
+            if (pendingAtStart) {
+              const ready = await pendingAtStart;
+              if (photoUploadTokenRef.current[`persist-${idx}`] !== persistToken) return;
+              if (shouldAdoptPendingUpload(applySnapshot, ready)) {
+                durableUpload = ready;
+              } else if (ready?.url) {
+                // Pending promise resolved to a different Replace photo — discard this Apply.
+                return;
+              } else {
+                durableUpload = variant
+                  ? variantLabelUploadsRef.current[variant.label]
+                  : customerPhotosRef.current[idx];
+              }
             }
             if (photoUploadTokenRef.current[`persist-${idx}`] !== persistToken) return;
+            const liveUpload = variant
+              ? variantLabelUploadsRef.current[variant.label]
+              : customerPhotosRef.current[idx];
+            if (!slotStillHoldsApplyUpload(applySnapshot, liveUpload)) return;
+            if (liveUpload?.url && durableUpload?.url && liveUpload.url !== durableUpload.url) return;
             if (!durableUpload?.url) throw new Error('Photo upload did not finish. Please try Apply again.');
             const file = await uploadRenderedPreviewImage(renderedBlob, area.label, idx, { localPreviewUrl: localUrl });
             if (photoUploadTokenRef.current[`persist-${idx}`] !== persistToken) return;
+            if (!slotStillHoldsApplyUpload(applySnapshot, variant
+              ? variantLabelUploadsRef.current[variant.label]
+              : customerPhotosRef.current[idx])) return;
             savedPreviewFilesRef.current[idx] = {
               file,
               sourceUrl: durableUpload.url,
+              sourceIdentity: getUploadIdentity(durableUpload) || applySnapshot.applyIdentity,
+              sourceStoragePath: durableUpload.storagePath || applySnapshot.applyStoragePath,
               adjustments: adjustmentsSnapshot,
               pending: false,
             };
@@ -610,6 +664,9 @@ export default function ProductDetail({ product }) {
           }
         })();
       } catch (error) {
+        if (photoUploadTokenRef.current[`persist-${idx}`] === persistToken) {
+          previewSaveLocksRef.current.delete(idx);
+        }
         setSavingPreviewAreas((prev) => ({ ...prev, [idx]: false }));
         toast.error(error.message || 'Unable to save preview. Please try again.');
         return false;
@@ -787,6 +844,8 @@ export default function ProductDetail({ product }) {
       await Promise.all(jobs.map(async (job) => {
         const token = (photoUploadTokenRef.current[job.index] || 0) + 1;
         photoUploadTokenRef.current[job.index] = token;
+        // Always invalidate prior Apply cache for this slot (Replace included), even before local preview exists.
+        editPreviewArea(job.index);
         setUploadingPhotoSlots((prev) => ({ ...prev, [job.index]: true }));
         imagePerfMark('upload:job:start');
         let localPreview = { previewUrl: '', width: 0, height: 0 };
@@ -801,7 +860,6 @@ export default function ProductDetail({ product }) {
             const areaEarly = previewAreas[job.index] || null;
             const adjustmentsEarly = adjustmentsForUploadedPhoto(prepared.width, prepared.height, areaEarly);
             setActivePreviewSlot(job.index);
-            editPreviewArea(job.index);
             setPreviewAdjustments((prev) => ({ ...prev, [job.index]: adjustmentsEarly }));
             setCustomerPhotos((prev) => setPhotoSlot(alignPhotoSlots(prev, photoSlotCount), job.index, localPreview));
           }
