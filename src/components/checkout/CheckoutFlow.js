@@ -14,6 +14,7 @@ import { calculateCartShipping, isTamilNadu } from '@/lib/shipping';
 import { buildCurrentDeliveryEstimate } from '@/lib/centralDeliveryEstimates';
 import useDeliverySettings from '@/hooks/useDeliverySettings';
 import { checkoutOutcomeUrl, forgetCheckoutReturn, isCheckoutReturnCompleted, readCheckoutReturn, rememberCheckoutReturn, verifyCheckoutPayment } from '@/lib/checkoutPayment';
+import ConfiguredImageSections from '@/components/cart/ConfiguredImageSections';
 
 const unpaidPaymentMessage = (error) => error || 'Payment was not completed. You can check the status or try again.';
 
@@ -584,13 +585,16 @@ export default function CheckoutFlow({ mode = 'checkout', orderId = '' }) {
           <div className="space-y-3 mb-6">
             <h2 className="font-bold text-lg">Order items</h2>
             {orderResult.items.map((item, idx) => (
-              <div key={`${item.title}-${idx}`} className="flex min-w-0 flex-wrap gap-3 rounded-xl border bg-gray-50 p-3">
-                {item.image ? <img src={item.image} alt={item.title} className="h-16 w-16 shrink-0 rounded-lg object-cover" /> : <div className="h-16 w-16 shrink-0 rounded-lg bg-primary-100 flex items-center justify-center text-primary-700"><FiGift /></div>}
-                <div className="flex-1 min-w-0">
-                  <p className="font-semibold text-gray-900 line-clamp-2">{item.title}</p>
-                  <p className="break-words text-xs text-gray-500">Qty {item.quantity}{item.variant ? ` - ${item.variant}` : ''}</p>
+              <div key={`${item.title}-${idx}`} className="min-w-0 rounded-xl border bg-gray-50 p-3">
+                <div className="flex min-w-0 flex-wrap gap-3">
+                  {item.image ? <img src={item.image} alt={item.title} className="h-16 w-16 shrink-0 rounded-lg object-cover" /> : <div className="h-16 w-16 shrink-0 rounded-lg bg-primary-100 flex items-center justify-center text-primary-700"><FiGift /></div>}
+                  <div className="flex-1 min-w-0">
+                    <p className="font-semibold text-gray-900 line-clamp-2">{item.title}</p>
+                    <p className="break-words text-xs text-gray-500">Qty {item.quantity}{item.variant ? ` - ${item.variant}` : ''}</p>
+                  </div>
+                  <p className="max-w-full break-words font-bold text-primary-600">{formatPrice(item.price * item.quantity)}</p>
                 </div>
-                <p className="max-w-full break-words font-bold text-primary-600">{formatPrice(item.price * item.quantity)}</p>
+                <ConfiguredImageSections item={item} compact includeProductImages={false} preferFinalPreviews />
               </div>
             ))}
           </div>
@@ -731,7 +735,25 @@ export default function CheckoutFlow({ mode = 'checkout', orderId = '' }) {
           <div className="bg-white rounded-2xl border shadow-sm overflow-hidden sticky top-24">
             <div className="px-5 py-4 border-b bg-gray-50"><h3 className="font-bold text-base">Order Summary ({cart.length} item{cart.length > 1 ? 's' : ''})</h3></div>
             <div className="max-h-72 overflow-y-auto divide-y">
-              {cart.map((item, idx) => <div key={idx} className="flex gap-3 p-4"><div className="relative flex-shrink-0">{item.image ? <img src={item.image} alt={item.title} className="w-16 h-16 object-cover rounded-lg" /> : <div className="w-16 h-16 rounded-lg bg-primary-50 flex items-center justify-center text-primary-600"><FiGift /></div>}<span className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-primary-600 text-white text-xs rounded-full flex items-center justify-center font-bold">{item.quantity}</span></div><div className="flex-1 min-w-0"><p className="text-sm font-medium line-clamp-2 leading-snug">{item.title}</p>{item.variant && <p className="text-xs text-gray-400 mt-0.5">{item.variant}</p>}<div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1"><p className="text-xs text-gray-400">{formatPrice(item.price)} x {item.quantity}</p><p className="shrink-0 text-sm font-bold text-primary-600">{formatPrice(item.price * item.quantity)}</p></div></div></div>)}
+              {cart.map((item, idx) => (
+                <div key={idx} className="p-4">
+                  <div className="flex gap-3">
+                    <div className="relative flex-shrink-0">
+                      {item.image ? <img src={item.image} alt={item.title} className="w-16 h-16 object-cover rounded-lg" /> : <div className="w-16 h-16 rounded-lg bg-primary-50 flex items-center justify-center text-primary-600"><FiGift /></div>}
+                      <span className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-primary-600 text-white text-xs rounded-full flex items-center justify-center font-bold">{item.quantity}</span>
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium line-clamp-2 leading-snug">{item.title}</p>
+                      {item.variant && <p className="text-xs text-gray-400 mt-0.5">{item.variant}</p>}
+                      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                        <p className="text-xs text-gray-400">{formatPrice(item.price)} x {item.quantity}</p>
+                        <p className="shrink-0 text-sm font-bold text-primary-600">{formatPrice(item.price * item.quantity)}</p>
+                      </div>
+                    </div>
+                  </div>
+                  <ConfiguredImageSections item={item} compact includeProductImages={false} preferFinalPreviews />
+                </div>
+              ))}
             </div>
             <div className="p-5 space-y-2.5 border-t bg-gray-50/50">
               <div className="flex justify-between text-sm text-gray-600"><span>Items ({cart.reduce((s, i) => s + i.quantity, 0)})</span><span>{formatPrice(cartTotal)}</span></div>

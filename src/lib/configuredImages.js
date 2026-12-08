@@ -155,31 +155,63 @@ const collectCustomFieldSections = (sections, customFields) => {
   });
 };
 
-const collectPreviewSections = (sections, preview) => {
+const collectPreviewSections = (sections, preview, { preferFinalOnly = false } = {}) => {
   const previews = Array.isArray(preview?.previews) ? preview.previews : [];
 
-  if (isConfiguredImageAsset(preview?.uploadedFile)) {
+  if (!preferFinalOnly && isConfiguredImageAsset(preview?.uploadedFile)) {
     pushSection(sections, 'Uploaded photo', [{ ...preview.uploadedFile, caption: 'Original upload' }]);
   }
 
   previews.forEach((entry, index) => {
     const label = entry.areaLabel || `Preview ${index + 1}`;
     const assets = [];
-    if (entry.uploadedFile?.url) assets.push({ ...entry.uploadedFile, caption: 'Original upload' });
-    if (entry.finalPreviewImage?.url) {
-      assets.push({ ...entry.finalPreviewImage, caption: 'Final saved preview' });
-    } else if (entry.finalPreviewDataUrl && !isEphemeralMediaUrl(entry.finalPreviewDataUrl)) {
-      assets.push({ url: entry.finalPreviewDataUrl, type: 'image/jpeg', caption: 'Final saved preview', name: `${label} final preview` });
+    const hasFinal = Boolean(entry.finalPreviewImage?.url)
+      || (entry.finalPreviewDataUrl && !isEphemeralMediaUrl(entry.finalPreviewDataUrl));
+    if (hasFinal) {
+      if (entry.finalPreviewImage?.url) {
+        assets.push({
+          ...entry.finalPreviewImage,
+          caption: 'Saved preview',
+          composedPreview: true,
+        });
+      } else {
+        assets.push({
+          url: entry.finalPreviewDataUrl,
+          type: 'image/jpeg',
+          caption: 'Saved preview',
+          name: `${label} saved preview`,
+          composedPreview: true,
+        });
+      }
+      if (!preferFinalOnly && entry.uploadedFile?.url) {
+        assets.push({ ...entry.uploadedFile, caption: 'Original upload' });
+      }
+    } else if (entry.uploadedFile?.url) {
+      assets.push({ ...entry.uploadedFile, caption: 'Original upload' });
     }
-    pushSection(sections, `Preview: ${label}`, assets);
+    pushSection(sections, `Saved preview: ${label}`, assets);
   });
 };
 
-export const getConfiguredImageSections = (item, { includeCollage = false, includeProductImages = true } = {}) => {
+/**
+ * Cart/checkout customization sections.
+ * Prefer committed final previews; originals are secondary labels only.
+ */
+export const getConfiguredImageSections = (item, {
+  includeCollage = false,
+  includeProductImages = true,
+  preferFinalPreviews = true,
+} = {}) => {
   const sections = [];
+  const hasFinalPreviews = Array.isArray(item?.customizationPreview?.previews)
+    && item.customizationPreview.previews.some((entry) => entry?.finalPreviewImage?.url || entry?.finalPreviewDataUrl);
 
-  collectCustomFieldSections(sections, item?.customFields);
-  collectPreviewSections(sections, item?.customizationPreview);
+  if (preferFinalPreviews && hasFinalPreviews) {
+    collectPreviewSections(sections, item.customizationPreview, { preferFinalOnly: false });
+  } else {
+    collectCustomFieldSections(sections, item?.customFields);
+    collectPreviewSections(sections, item?.customizationPreview);
+  }
 
   if (includeCollage && Array.isArray(item?.collageUploads)) {
     item.collageUploads.forEach((group) => pushSection(sections, `Collage: ${group.label || 'Photos'}`, group.images || []));

@@ -10,7 +10,7 @@ const linkUrlFor = (asset) => {
   return originalUrl || asset.url;
 };
 
-function Thumbnail({ asset, sectionLabel, tileSize, assetIndex }) {
+function Thumbnail({ asset, sectionLabel, tileSize, assetIndex, contain = false }) {
   const sources = useMemo(() => {
     const list = Array.isArray(asset?.displaySources) && asset.displaySources.length
       ? asset.displaySources
@@ -48,7 +48,7 @@ function Thumbnail({ asset, sectionLabel, tileSize, assetIndex }) {
         <img
           src={activeSrc}
           alt=""
-          className="h-full w-full object-cover"
+          className={`h-full w-full ${contain || asset?.composedPreview ? 'object-contain bg-white' : 'object-cover'}`}
           onError={() => {
             if (srcIndex + 1 < sources.length) {
               setSrcIndex((index) => index + 1);
@@ -77,10 +77,12 @@ export default function ConfiguredImageSections({
   compact = false,
   includeCollage = false,
   includeProductImages,
+  preferFinalPreviews = true,
 }) {
   const sections = getConfiguredImageSections(item, {
     includeCollage,
     includeProductImages: includeProductImages ?? !compact,
+    preferFinalPreviews,
   });
   if (sections.length === 0) return null;
 
@@ -115,6 +117,7 @@ export default function ConfiguredImageSections({
                   sectionLabel={section.label}
                   tileSize={tileSize}
                   assetIndex={assetIndex}
+                  contain={Boolean(asset.composedPreview) || String(section.label || '').startsWith('Saved preview')}
                 />
               </div>
             ))}

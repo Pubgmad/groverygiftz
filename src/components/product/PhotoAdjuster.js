@@ -4,8 +4,24 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FiLoader, FiRefreshCw, FiRotateCcw, FiRotateCw, FiX } from 'react-icons/fi';
 import { estimatePrintPpi, fitFrameInBox, formatFrameSubtitle, getContainScale, getFillZoom, getFrameSize, qualityGuidance } from '@/lib/photoEditor';
+import { commitAdjustmentsWithFrame, denormalizePan, normalizePan, resolveNormalizedPan } from '@/lib/previewTransform';
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+
+const withFramePan = (source, frameWidth, frameHeight) => {
+  const base = { ...(source || {}) };
+  const { nx, ny } = resolveNormalizedPan(base);
+  const pixels = denormalizePan(nx, ny, frameWidth, frameHeight);
+  return {
+    ...base,
+    nx,
+    ny,
+    x: pixels.x,
+    y: pixels.y,
+    panBasisWidth: Number(frameWidth) || 0,
+    panBasisHeight: Number(frameHeight) || 0,
+  };
+};
 
 export default function PhotoAdjuster({
   open,
@@ -77,6 +93,7 @@ export default function PhotoAdjuster({
 
   useEffect(() => {
     if (!open) return undefined;
+    // Frame size may still be 0 on first paint; denormalize again when framePx is ready.
     setDraft(baseline);
     setOpenedBaseline(baseline);
     setImageReady(false);
@@ -164,6 +181,27 @@ export default function PhotoAdjuster({
     () => fitFrameInBox(frame.width, frame.height, boxPx.width, boxPx.height),
     [frame.width, frame.height, boxPx.width, boxPx.height]
   );
+
+  // Hydrate screen-pixel pan from normalized nx/ny whenever the live frame size is known.
+  useEffect(() => {
+    if (!open || !(framePx.width >= 48) || !(framePx.height >= 48)) return;
+    const stabilize = (prev) => {
+      const next = withFramePan(prev, framePx.width, framePx.height);
+      if (
+        Number(next.x) === Number(prev.x || 0)
+        && Number(next.y) === Number(prev.y || 0)
+        && Number(next.nx) === Number(prev.nx || 0)
+        && Number(next.ny) === Number(prev.ny || 0)
+        && Number(next.panBasisWidth) === Number(prev.panBasisWidth || 0)
+        && Number(next.panBasisHeight) === Number(prev.panBasisHeight || 0)
+      ) {
+        return prev;
+      }
+      return next;
+    };
+    setDraft(stabilize);
+    setOpenedBaseline((prev) => stabilize(baselineRef.current || prev));
+  }, [open, framePx.width, framePx.height]);
   const fillZoom = useMemo(
     () => getFillZoom(imageSize.width, imageSize.height, frame.width, frame.height, draft.rotation),
     [imageSize.width, imageSize.height, frame.width, frame.height, draft.rotation]
@@ -214,14 +252,22 @@ export default function PhotoAdjuster({
     setDraft((prev) => ({ ...prev, ...updates }));
   };
 
-  const applyFit = () => updateDraft({ zoom: 1, x: 0, y: 0, fitMode: 'fit' });
-  const applyFill = () => updateDraft({ zoom: fillZoom, x: 0, y: 0, fitMode: 'fill' });
+  const zeroPan = {
+    x: 0,
+    y: 0,
+    nx: 0,
+    ny: 0,
+    panBasisWidth: framePx.width,
+    panBasisHeight: framePx.height,
+  };
+  const applyFit = () => updateDraft({ zoom: 1, ...zeroPan, fitMode: 'fit' });
+  const applyFill = () => updateDraft({ zoom: fillZoom, ...zeroPan, fitMode: 'fill' });
   const rotateBy = (amount) => {
     const rotation = ((Number(draft.rotation || 0) + amount) % 360 + 360) % 360;
     const nextFill = getFillZoom(imageSize.width, imageSize.height, frame.width, frame.height, rotation);
     updateDraft({
       rotation,
-      ...(draft.fitMode === 'fill' ? { zoom: nextFill, x: 0, y: 0 } : {}),
+      ...(draft.fitMode === 'fill' ? { zoom: nextFill, ...zeroPan } : {}),
     });
   };
   const setOrientation = (orientation) => {
@@ -229,7 +275,7 @@ export default function PhotoAdjuster({
     const nextFill = getFillZoom(imageSize.width, imageSize.height, nextFrame.width, nextFrame.height, draft.rotation);
     updateDraft({
       orientation,
-      ...(draft.fitMode === 'fill' ? { zoom: nextFill, x: 0, y: 0 } : {}),
+      ...(draft.fitMode === 'fill' ? { zoom: nextFill, ...zeroPan } : {}),
     });
   };
 
@@ -262,9 +308,16 @@ export default function PhotoAdjuster({
     }
     const drag = dragRef.current;
     if (!drag) return;
+    const nextX = clamp(drag.x + event.clientX - drag.startX, -160, 160);
+    const nextY = clamp(drag.y + event.clientY - drag.startY, -160, 160);
+    const pan = normalizePan(nextX, nextY, framePx.width, framePx.height);
     updateDraft({
-      x: clamp(drag.x + event.clientX - drag.startX, -160, 160),
-      y: clamp(drag.y + event.clientY - drag.startY, -160, 160),
+      x: nextX,
+      y: nextY,
+      nx: pan.nx,
+      ny: pan.ny,
+      panBasisWidth: framePx.width,
+      panBasisHeight: framePx.height,
       fitMode: 'custom',
     });
   };
@@ -468,10 +521,10 @@ export default function PhotoAdjuster({
           <button
             type="button"
             disabled={editBusy || loadBusy}
-            onClick={() => onApply?.(draft)}
+            onClick={() => onApply?.(commitAdjustmentsWithFrame(draft, framePx.width, framePx.height))}
             className="flex min-h-12 items-center justify-center rounded-2xl bg-accent-500 text-sm font-bold text-white disabled:opacity-60"
           >
-            {saving ? 'Applying…' : 'Apply Changes'}
+            {saving ? 'Saving Preview…' : 'Apply Changes'}
           </button>
         </div>
       </div>

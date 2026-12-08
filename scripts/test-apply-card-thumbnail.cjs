@@ -88,6 +88,8 @@ assert.match(photoCard, /imageRevision/);
 const adjuster = fs.readFileSync(path.join(root, 'src/components/product/PhotoAdjuster.js'), 'utf8');
 assert.match(adjuster, /replaceState/);
 assert.match(adjuster, /clearEditorHistoryMarker/);
+assert.match(adjuster, /Saving Preview/);
+assert.match(adjuster, /commitAdjustmentsWithFrame/);
 assert.doesNotMatch(adjuster, /window\.history\.back\(\)/);
 
 // previewLoadUrls still returns originals for canvas Apply.
