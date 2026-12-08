@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
 import { formatPrice, calcSavings, getEffectivePrice, isOfferActive, getVariantRegularPrice, getVariantSalePrice, getVariantEffectivePrice } from '@/lib/utils';
@@ -12,7 +13,7 @@ import { GOOGLE_CONSENT_SYNC_EVENT } from '@/lib/googleConsent';
 import { FiMinus, FiPlus, FiX, FiClock, FiShoppingCart, FiZap, FiUpload, FiImage, FiChevronLeft, FiChevronRight, FiStar, FiLoader } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { startNavigationFeedback } from '@/components/layout/NavigationFeedback';
-import { appendImageUpload, attachLocalPreview, cardUploadUrls, editorUploadUrl, liveBlobUrl, prepareImageUpload, previewLoadUrls, stableUploadUrl } from '@/lib/clientImageUpload';
+import { appendImageUpload, attachLocalPreview, cardUploadUrls, committedCardPreview, editorUploadUrl, liveBlobUrl, prepareImageUpload, previewLoadUrls, stableUploadUrl } from '@/lib/clientImageUpload';
 import { alignPhotoSlots, clearPhotoSlot, filledPhotoCount, filledPhotos, planPhotoUploads, removeListPhotoByUrl, setPhotoSlot } from '@/lib/photoSlots';
 import { adjustmentsForUploadedPhoto, formatFrameSizeLabel, getFrameSize, orientationCaption } from '@/lib/photoEditor';
 import PhotoUploadCard from '@/components/product/PhotoUploadCard';
@@ -93,9 +94,12 @@ export default function ProductDetail({ product }) {
   const [uploadingFields, setUploadingFields] = useState({});
   const [previewAdjustments, setPreviewAdjustments] = useState({});
   const [savedPreviewAreas, setSavedPreviewAreas] = useState({});
+  // React state mirror of committed Apply thumbnails (ref alone does not re-render cards).
+  const [committedPreviewBySlot, setCommittedPreviewBySlot] = useState({});
   const savedPreviewFilesRef = useRef({});
   const [savingPreviewAreas, setSavingPreviewAreas] = useState({});
   const previewSaveLocksRef = useRef(new Set());
+  const variantUploadPromiseRef = useRef({});
   const [reviews, setReviews] = useState([]);
   const [googleReviews, setGoogleReviews] = useState({ enabled: false, reviews: [], topics: [] });
   const [giftWrap, setGiftWrap] = useState(false);
@@ -123,6 +127,7 @@ export default function ProductDetail({ product }) {
     setCollageUploads({});
     setPreviewAdjustments({});
     setSavedPreviewAreas({});
+    setCommittedPreviewBySlot({});
     savedPreviewFilesRef.current = {};
     galleryTouchRef.current = { startX: 0, endX: 0 };
     lightboxTouchRef.current = { startX: 0, endX: 0 };
@@ -416,6 +421,45 @@ export default function ProductDetail({ product }) {
       throw new Error(error.message || 'Unable to store the customized preview. Please try again.');
     }
   };
+  const clearSlotPreview = (slotKey, { revokeLocal = true } = {}) => {
+    const previousLocal = savedPreviewFilesRef.current[slotKey]?.file?.previewUrl;
+    if (revokeLocal && typeof previousLocal === 'string' && previousLocal.startsWith('blob:')) {
+      try { URL.revokeObjectURL(previousLocal); } catch {}
+    }
+    delete savedPreviewFilesRef.current[slotKey];
+    setSavedPreviewAreas((prev) => {
+      if (!prev[slotKey]) return prev;
+      return { ...prev, [slotKey]: false };
+    });
+    setCommittedPreviewBySlot((prev) => {
+      if (!prev[slotKey]) return prev;
+      const next = { ...prev };
+      delete next[slotKey];
+      return next;
+    });
+  };
+
+  const commitSlotPreview = (slotKey, entry, { sync = false } = {}) => {
+    savedPreviewFilesRef.current[slotKey] = entry;
+    const file = entry?.file || null;
+    const applyState = () => {
+      setSavedPreviewAreas((prev) => ({ ...prev, [slotKey]: Boolean(file) }));
+      setCommittedPreviewBySlot((prev) => {
+        if (!file) {
+          if (!prev[slotKey]) return prev;
+          const next = { ...prev };
+          delete next[slotKey];
+          return next;
+        }
+        const nextCard = committedCardPreview(file, prev[slotKey]?.revision || 0);
+        if (!nextCard) return prev;
+        return { ...prev, [slotKey]: nextCard };
+      });
+    };
+    if (sync) flushSync(applyState);
+    else applyState();
+  };
+
   const resolveDurableFinalPreview = async ({ previewKey, area, uploadedFile, areaLabel, uploadIndex }) => {
     const adjustments = getAreaAdjustments(previewKey);
     const adjustmentsKey = JSON.stringify(adjustments);
@@ -424,7 +468,7 @@ export default function ProductDetail({ product }) {
       && previewCacheMatchesUpload(saved, uploadedFile);
     // Drop poisoned/stale cache (e.g. preview rendered from Photo A but tagged with Photo B's URL).
     if (saved && !identityMatches) {
-      delete savedPreviewFilesRef.current[previewKey];
+      clearSlotPreview(previewKey, { revokeLocal: false });
     }
     // Only reuse a durable server URL — never blob/data cache as cart final preview.
     if (identityMatches && saved?.file?.url && !saved?.pending) {
@@ -434,26 +478,26 @@ export default function ProductDetail({ product }) {
     const localPreview = String(saved?.file?.previewUrl || '');
     if (identityMatches && (localPreview.startsWith('blob:') || localPreview.startsWith('data:'))) {
       const file = await uploadRenderedPreviewImage(localPreview, areaLabel, uploadIndex, { localPreviewUrl: localPreview });
-      savedPreviewFilesRef.current[previewKey] = {
+      commitSlotPreview(previewKey, {
         file,
         sourceUrl: uploadedFile.url,
         sourceIdentity: getUploadIdentity(uploadedFile),
         sourceStoragePath: uploadedFile.storagePath || '',
         adjustments: adjustmentsKey,
         pending: false,
-      };
+      });
       return cartDisplayUploadRef(file) || durableUploadRef(file) || file;
     }
     const renderedPreview = await renderFinalPreviewImage(area, previewKey, uploadedFile);
     const file = await uploadRenderedPreviewImage(renderedPreview, areaLabel, uploadIndex);
-    savedPreviewFilesRef.current[previewKey] = {
+    commitSlotPreview(previewKey, {
       file,
       sourceUrl: uploadedFile.url,
       sourceIdentity: getUploadIdentity(uploadedFile),
       sourceStoragePath: uploadedFile.storagePath || '',
       adjustments: adjustmentsKey,
       pending: false,
-    };
+    });
     return cartDisplayUploadRef(file) || durableUploadRef(file) || file;
   };
 
@@ -559,7 +603,9 @@ export default function ProductDetail({ product }) {
       applySourceUrl: upload?.url || liveBlobUrl(upload) || upload?.previewUrl || '',
       applyStoragePath: String(upload?.storagePath || ''),
     };
-    const pendingAtStart = photoUploadPromiseRef.current[idx] || null;
+    const pendingAtStart = (typeof idx === 'string' && idx.startsWith('variant-'))
+      ? (variantUploadPromiseRef.current[idx] || null)
+      : (photoUploadPromiseRef.current[idx] || null);
 
     const adjustmentsObj = overrideAdjustments ? { ...getDefaultPreviewAdjustments(), ...overrideAdjustments } : getAreaAdjustments(idx);
     setPreviewAdjustments((prev) => ({ ...prev, [idx]: adjustmentsObj }));
@@ -592,15 +638,15 @@ export default function ProductDetail({ product }) {
             try { URL.revokeObjectURL(previousLocal); } catch {}
           }
           localPreviewUrl = URL.createObjectURL(rendered);
-          savedPreviewFilesRef.current[idx] = {
+          // flushSync so the upload card swaps to the composed preview before the editor closes.
+          commitSlotPreview(idx, {
             file: { previewUrl: localPreviewUrl, type: 'image/jpeg', name: 'local-preview.jpg' },
             sourceUrl: applySnapshot.applySourceUrl,
             sourceIdentity: applySnapshot.applyIdentity,
             sourceStoragePath: applySnapshot.applyStoragePath,
             adjustments: JSON.stringify(adjustmentsObj),
             pending: true,
-          };
-          setSavedPreviewAreas((prev) => ({ ...prev, [idx]: true }));
+          }, { sync: true });
         } else {
           throw new Error('Unable to generate the customized preview. Please try again.');
         }
@@ -637,22 +683,21 @@ export default function ProductDetail({ product }) {
             if (!slotStillHoldsApplyUpload(applySnapshot, variant
               ? variantLabelUploadsRef.current[variant.label]
               : customerPhotosRef.current[idx])) return;
-            savedPreviewFilesRef.current[idx] = {
+            commitSlotPreview(idx, {
               file,
               sourceUrl: durableUpload.url,
               sourceIdentity: getUploadIdentity(durableUpload) || applySnapshot.applyIdentity,
               sourceStoragePath: durableUpload.storagePath || applySnapshot.applyStoragePath,
               adjustments: adjustmentsSnapshot,
               pending: false,
-            };
-            setSavedPreviewAreas((prev) => ({ ...prev, [idx]: true }));
+            });
             imagePerfMeasure('apply:total', 'apply:total:start');
           } catch (error) {
             if (photoUploadTokenRef.current[`persist-${idx}`] === persistToken) {
               // Keep local blob for UI, but mark pending so Add/Buy will persist durably.
               const current = savedPreviewFilesRef.current[idx];
               if (current && !current.file?.url) {
-                savedPreviewFilesRef.current[idx] = { ...current, pending: true, durableFailed: true };
+                commitSlotPreview(idx, { ...current, pending: true, durableFailed: true });
               }
               toast.error(error.message || 'Unable to save preview. Please try again.');
             }
@@ -675,6 +720,7 @@ export default function ProductDetail({ product }) {
         setSavingPreviewAreas((prev) => ({ ...prev, [idx]: false }));
       }
     } else {
+      // Preview disabled: mark slot saved without a composed image file.
       setSavedPreviewAreas((prev) => ({ ...prev, [idx]: true }));
     }
 
@@ -685,12 +731,7 @@ export default function ProductDetail({ product }) {
     photoUploadTokenRef.current[`persist-${idx}`] = (photoUploadTokenRef.current[`persist-${idx}`] || 0) + 1;
     previewSaveLocksRef.current.delete(idx);
     setSavingPreviewAreas((prev) => ({ ...prev, [idx]: false }));
-    const previousLocal = savedPreviewFilesRef.current[idx]?.file?.previewUrl;
-    if (typeof previousLocal === 'string' && previousLocal.startsWith('blob:')) {
-      try { URL.revokeObjectURL(previousLocal); } catch {}
-    }
-    delete savedPreviewFilesRef.current[idx];
-    setSavedPreviewAreas((prev) => ({ ...prev, [idx]: false }));
+    clearSlotPreview(idx);
   };
   const getProductPixelPayload = (extra = {}) => buildProductMetaPayload(product, {
     price: finalUnitPrice,
@@ -928,12 +969,7 @@ export default function ProductDetail({ product }) {
     });
     setActivePreviewSlot(slotIndex);
     if (editorSlotKey === slotIndex) setEditorSlotKey(null);
-    const previousLocal = savedPreviewFilesRef.current[slotIndex]?.file?.previewUrl;
-    if (typeof previousLocal === 'string' && previousLocal.startsWith('blob:')) {
-      try { URL.revokeObjectURL(previousLocal); } catch {}
-    }
-    delete savedPreviewFilesRef.current[slotIndex];
-    setSavedPreviewAreas((prev) => ({ ...prev, [slotIndex]: false }));
+    clearSlotPreview(slotIndex);
     setPreviewAdjustments((prev) => ({ ...prev, [slotIndex]: getDefaultPreviewAdjustments() }));
     setUploadingPhotoSlots((prev) => ({ ...prev, [slotIndex]: false }));
   };
@@ -946,9 +982,12 @@ export default function ProductDetail({ product }) {
     }
     if (!label || !file) return;
     const previewKey = `variant-${label}`;
+    const token = (photoUploadTokenRef.current[previewKey] || 0) + 1;
+    photoUploadTokenRef.current[previewKey] = token;
     setUploadingVariantLabels((prev) => ({ ...prev, [label]: true }));
     try {
       const prepared = await prepareImageUpload(file);
+      if (photoUploadTokenRef.current[previewKey] !== token) return;
       editPreviewArea(previewKey);
       const variantArea = selectedVariantUploadOptions.find((entry) => entry.label === label)
         || { label, width: 1, height: 1, unit: 'inch' };
@@ -967,29 +1006,45 @@ export default function ProductDetail({ product }) {
         label,
       };
       if (localPreview.previewUrl) {
-        setVariantLabelUploads((prev) => ({ ...prev, [label]: localPreview }));
+        setVariantLabelUploads((prev) => {
+          const next = { ...prev, [label]: localPreview };
+          variantLabelUploadsRef.current = next;
+          return next;
+        });
         setEditorSlotKey(previewKey);
       }
-      const formData = new FormData();
-      appendImageUpload(formData, file, prepared);
-      const res = await fetch('/api/customization-upload', { method: 'POST', body: formData });
-      const data = await readJsonResponse(res, { fallbackError: 'Upload failed' });
-      const uploadedFile = attachLocalPreview(data, prepared);
-      setVariantLabelUploads((prev) => {
-        const next = { ...prev, [label]: { ...uploadedFile, label } };
-        variantLabelUploadsRef.current = next;
-        return next;
-      });
-      if (!localPreview.previewUrl) setEditorSlotKey(previewKey);
+      const uploadTask = (async () => {
+        const formData = new FormData();
+        appendImageUpload(formData, file, prepared);
+        const res = await fetch('/api/customization-upload', { method: 'POST', body: formData });
+        const data = await readJsonResponse(res, { fallbackError: 'Upload failed' });
+        if (photoUploadTokenRef.current[previewKey] !== token) return null;
+        const uploadedFile = attachLocalPreview(data, prepared);
+        setVariantLabelUploads((prev) => {
+          const next = { ...prev, [label]: { ...uploadedFile, label } };
+          variantLabelUploadsRef.current = next;
+          return next;
+        });
+        return uploadedFile;
+      })();
+      variantUploadPromiseRef.current[previewKey] = uploadTask;
+      const uploadedFile = await uploadTask;
+      delete variantUploadPromiseRef.current[previewKey];
+      if (!uploadedFile && photoUploadTokenRef.current[previewKey] === token) {
+        throw new Error('Upload failed');
+      }
+      if (!localPreview.previewUrl && uploadedFile) setEditorSlotKey(previewKey);
       toast.success(`${label} photo ready`);
-      trackMetaCustomEvent('CustomizeProduct', getProductPixelPayload({ customization_type: 'variant_label_upload', field_label: label, file_type: data.type || file.type || '' }));
+      trackMetaCustomEvent('CustomizeProduct', getProductPixelPayload({ customization_type: 'variant_label_upload', field_label: label, file_type: uploadedFile?.type || file.type || '' }));
     } catch (error) {
+      delete variantUploadPromiseRef.current[previewKey];
       toast.error(error.message || 'Failed to upload image');
       setVariantLabelUploads((prev) => {
         const current = prev[label];
         if (current && !current.url) {
           const next = { ...prev };
           delete next[label];
+          variantLabelUploadsRef.current = next;
           return next;
         }
         return prev;
@@ -1067,18 +1122,25 @@ export default function ProductDetail({ product }) {
     [label]: removeListPhotoByUrl(prev[label] || [], url),
   }));
   const removeVariantLabelUpload = (label) => {
+    const previewKey = `variant-${label}`;
+    photoUploadTokenRef.current[previewKey] = (photoUploadTokenRef.current[previewKey] || 0) + 1;
+    delete variantUploadPromiseRef.current[previewKey];
     setVariantLabelUploads((prev) => {
       const next = { ...prev };
       delete next[label];
+      variantLabelUploadsRef.current = next;
       return next;
     });
-    editPreviewArea(`variant-${label}`);
-    if (editorSlotKey === `variant-${label}`) setEditorSlotKey(null);
+    editPreviewArea(previewKey);
+    if (editorSlotKey === previewKey) setEditorSlotKey(null);
   };
   const addConfiguredProductToCart = async ({ openCart = true } = {}) => {
-    const pendingUploads = Object.values(photoUploadPromiseRef.current).filter(Boolean);
+    const pendingUploads = [
+      ...Object.values(photoUploadPromiseRef.current).filter(Boolean),
+      ...Object.values(variantUploadPromiseRef.current).filter(Boolean),
+    ];
     if (pendingUploads.length) await Promise.allSettled(pendingUploads);
-    if ((!pendingUploads.length && uploadingCustomerPhotos) || Object.values(photoUploadPromiseRef.current).some(Boolean) || Object.values(uploadingFields).some(Boolean) || Object.values(uploadingVariantLabels).some(Boolean) || Object.values(uploadingCollageLabels).some(Boolean) || previewSaveLocksRef.current.size > 0) {
+    if ((!pendingUploads.length && uploadingCustomerPhotos) || Object.values(photoUploadPromiseRef.current).some(Boolean) || Object.values(variantUploadPromiseRef.current).some(Boolean) || Object.values(uploadingFields).some(Boolean) || Object.values(uploadingVariantLabels).some(Boolean) || Object.values(uploadingCollageLabels).some(Boolean) || previewSaveLocksRef.current.size > 0) {
       toast.error('Please wait for your images and previews to finish saving.');
       return false;
     }
@@ -1208,13 +1270,21 @@ export default function ProductDetail({ product }) {
   const editorPhotoUrl = editorUploadUrl(editorPhoto);
   const selectedVariantLabel = selectedVariantOptions.find((option) => option?.label)?.label || '';
   const slotCardUrls = (photo, slotKey) => {
-    // Read savedPreviewAreas so Apply/clear triggers a re-render with the composed preview.
-    const applied = savedPreviewAreas[slotKey] ? (savedPreviewFilesRef.current[slotKey]?.file || null) : null;
+    // Prefer React-state committed preview so Apply always re-renders the card thumbnail.
+    const committed = committedPreviewBySlot[slotKey] || null;
+    const applied = committed
+      || (savedPreviewAreas[slotKey] ? (savedPreviewFilesRef.current[slotKey]?.file || null) : null);
     return cardUploadUrls(photo, applied);
   };
   const slotCardPhotoProps = (photo, slotKey) => {
     const urls = slotCardUrls(photo, slotKey);
-    return { photoUrl: urls[0] || '', fallbackUrls: urls.slice(1) };
+    const committed = committedPreviewBySlot[slotKey];
+    return {
+      photoUrl: urls[0] || '',
+      fallbackUrls: urls.slice(1),
+      previewCommitted: Boolean(committed),
+      imageRevision: committed?.revision || 0,
+    };
   };
 
   return (

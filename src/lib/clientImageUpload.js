@@ -273,6 +273,8 @@ function pushUniqueUrl(urls, seen, entry) {
  * Thumbnail sources for upload cards.
  * After Apply: prefer the saved composed preview (data URL / signed display).
  * Before Apply: prefer the live blob the editor uses, then durable URLs.
+ *
+ * `appliedPreview` must be the committed composed preview file (never the original upload).
  */
 export function cardUploadUrls(upload, appliedPreview = null) {
   const seen = new Set();
@@ -286,6 +288,22 @@ export function cardUploadUrls(upload, appliedPreview = null) {
     pushUniqueUrl(urls, seen, appliedPreview.previewUrl);
     pushUniqueUrl(urls, seen, appliedPreview.url);
   }
+  // Original upload URLs are error fallbacks only after committed preview sources.
   for (const url of previewLoadUrls(upload)) pushUniqueUrl(urls, seen, url);
   return urls;
+}
+
+/** Normalize a saved Apply file into stable card-thumbnail fields. */
+export function committedCardPreview(file, previousRevision = 0) {
+  if (!file || typeof file !== 'object') return null;
+  const previewUrl = String(file.previewUrl || '').trim();
+  const displayUrl = String(file.displayUrl || '').trim();
+  const url = String(file.url || '').trim();
+  if (!previewUrl && !displayUrl && !url) return null;
+  return {
+    previewUrl,
+    displayUrl,
+    url,
+    revision: Number(previousRevision || 0) + 1,
+  };
 }

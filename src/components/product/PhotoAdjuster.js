@@ -48,12 +48,29 @@ export default function PhotoAdjuster({
 
   useEffect(() => { draftRef.current = draft; }, [draft]);
 
+  const clearEditorHistoryMarker = () => {
+    if (typeof window === 'undefined' || !window.history.state?.ggPhotoEditor) return;
+    try {
+      const nextState = { ...(window.history.state || {}) };
+      delete nextState.ggPhotoEditor;
+      window.history.replaceState(
+        Object.keys(nextState).length ? nextState : null,
+        '',
+        window.location.href
+      );
+    } catch {
+      // ignore
+    }
+  };
+
   const requestClose = () => {
     if (savingRef.current) return;
+    // Prefer replaceState over history.back() so Next.js does not remount the product
+    // page and wipe the committed Apply thumbnail / uploads.
     if (typeof window !== 'undefined' && window.history.state?.ggPhotoEditor) {
-      closedByPopRef.current = false;
-      window.history.back();
-      return;
+      closedByPopRef.current = true;
+      historyPushedRef.current = false;
+      clearEditorHistoryMarker();
     }
     closeRef.current?.();
   };
@@ -88,10 +105,12 @@ export default function PhotoAdjuster({
       document.body.style.overflow = previous;
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('popstate', onPopState);
-      // Closed via Apply/X without Back: drop the extra history entry safely.
+      // Closed via Apply/X: clear the editor marker without history.back().
+      // history.back() races Next.js App Router and can remount the product page,
+      // wiping the just-committed Apply thumbnail state.
       if (historyPushedRef.current && !closedByPopRef.current && window.history.state?.ggPhotoEditor) {
         historyPushedRef.current = false;
-        window.history.back();
+        clearEditorHistoryMarker();
       }
     };
   }, [open]);

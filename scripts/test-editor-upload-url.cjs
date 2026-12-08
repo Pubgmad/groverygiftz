@@ -11,8 +11,8 @@ const source = fs.readFileSync(path.join(__dirname, '../src/lib/clientImageUploa
 const sourceNoExport = source;
 const context = { module: { exports: {} }, exports: {}, console, URL: { createObjectURL() { return 'blob:x'; }, revokeObjectURL() {} }, Uint8Array, Image: class {}, setTimeout, clearTimeout };
 vm.createContext(context);
-vm.runInContext(`${sourceNoExport}\nmodule.exports = { stableUploadUrl, editorUploadUrl, liveBlobUrl, previewLoadUrls, cardUploadUrls };`, context);
-const { stableUploadUrl, editorUploadUrl, liveBlobUrl, previewLoadUrls, cardUploadUrls } = context.module.exports;
+vm.runInContext(`${sourceNoExport}\nmodule.exports = { stableUploadUrl, editorUploadUrl, liveBlobUrl, previewLoadUrls, cardUploadUrls, committedCardPreview };`, context);
+const { stableUploadUrl, editorUploadUrl, liveBlobUrl, previewLoadUrls, cardUploadUrls, committedCardPreview } = context.module.exports;
 
 const upload = {
   previewUrl: 'blob:https://groverygiftz.in/abc',
@@ -41,5 +41,9 @@ assert.strictEqual(JSON.stringify(cardUploadUrls(upload, applied)), JSON.stringi
   upload.displayUrl,
   upload.url,
 ]));
+
+const committed = committedCardPreview({ previewUrl: applied.previewUrl, displayUrl: applied.displayUrl }, 3);
+assert.strictEqual(committed.revision, 4);
+assert.strictEqual(committed.previewUrl, applied.previewUrl);
 
 console.log('Editor upload URL tests passed');

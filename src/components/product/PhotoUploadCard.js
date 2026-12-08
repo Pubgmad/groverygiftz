@@ -18,6 +18,9 @@ export default function PhotoUploadCard({
   aspectWidth = 1,
   aspectHeight = 1,
   fitMode = 'fit',
+  /** When true, thumbnail is a committed Apply preview — never re-crop with object-cover. */
+  previewCommitted = false,
+  imageRevision = 0,
   onUpload,
   onRemove,
   onEdit,
@@ -38,7 +41,7 @@ export default function PhotoUploadCard({
   }, [photoUrl, fallbackUrls]);
 
   const [srcIndex, setSrcIndex] = useState(0);
-  const sourceKey = sources.join('\n');
+  const sourceKey = `${imageRevision}\n${sources.join('\n')}`;
 
   useEffect(() => {
     setSrcIndex(0);
@@ -49,6 +52,8 @@ export default function PhotoUploadCard({
   const ratioW = Math.max(1, Number(aspectWidth) || 1);
   const ratioH = Math.max(1, Number(aspectHeight) || 1);
   const interactive = !(uploading || disabled);
+  // Composed Apply previews already include crop/zoom — contain them, don't cover-crop again.
+  const thumbFit = previewCommitted ? 'fit' : fitMode;
 
   const pickFiles = (event) => {
     const files = Array.from(event.target.files || []);
@@ -95,10 +100,10 @@ export default function PhotoUploadCard({
       <div className="flex h-full w-full items-center justify-center bg-white">
         {hasPhoto ? (
           <img
-            key={activeSrc}
+            key={`${imageRevision}:${activeSrc}`}
             src={activeSrc}
             alt=""
-            className={`h-full w-full ${fitMode === 'fill' ? 'object-cover' : 'object-contain'}`}
+            className={`h-full w-full ${thumbFit === 'fill' ? 'object-cover' : 'object-contain'}`}
             onError={handleImageError}
           />
         ) : (
